@@ -18,433 +18,97 @@
       --text: #e6d5c3;
       --text-dim: rgba(230, 213, 195, 0.6);
       --accent: #ffeb3b;
-      --accent-2: #ff1744;
-      --success: #4caf50;
       --danger: #ff1744;
+      --success: #4caf50;
       --border: rgba(230, 213, 195, 0.15);
     }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      touch-action: manipulation;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-user-select: none;
-      user-select: none;
-    }
-
-    html, body {
-      height: 100%;
-      overflow: hidden;
-    }
-
-    body {
-      background: var(--bg);
-      background-image: var(--bg-grad);
-      color: var(--text);
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-      display: flex;
-      flex-direction: column;
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    }
-
-    .screen {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      padding: 1.5rem;
-      overflow-y: auto;
-    }
-
+    * { box-sizing: border-box; margin: 0; padding: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+    html, body { height: 100%; overflow: hidden; }
+    body { background: var(--bg); background-image: var(--bg-grad); color: var(--text); font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    
+    .screen { flex: 1; display: flex; flex-direction: column; padding: 1.5rem; overflow-y: auto; }
     .screen.hidden { display: none; }
-
-    .logo {
-      text-align: center;
-      margin-bottom: 2rem;
-      padding-top: 1rem;
-    }
-    .logo h1 {
-      font-size: 1.8rem;
-      font-weight: 700;
-      letter-spacing: -0.5px;
-    }
-    .logo h1 span {
-      font-weight: 300;
-      opacity: 0.5;
-    }
-    .logo p {
-      font-size: 0.85rem;
-      opacity: 0.6;
-      margin-top: 0.3rem;
-    }
-
-    .connect-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 1.5rem;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-    }
-
-    .code-input {
-      width: 100%;
-      padding: 1.3rem;
-      font-size: 2rem;
-      text-align: center;
-      letter-spacing: 0.5rem;
-      font-variant-numeric: tabular-nums;
-      background: var(--surface-2);
-      border: 2px solid var(--border);
-      border-radius: 14px;
-      color: var(--text);
-      outline: none;
-      font-family: inherit;
-      font-weight: 700;
-    }
-    .code-input:focus {
-      border-color: var(--accent);
-    }
-    .code-input::placeholder {
-      color: var(--text-dim);
-      letter-spacing: 0.5rem;
-    }
-
-    .btn-connect {
-      padding: 1.1rem;
-      border: none;
-      border-radius: 14px;
-      background: var(--accent);
-      color: #1a120b;
-      font-weight: 700;
-      font-size: 1.1rem;
-      cursor: pointer;
-      font-family: inherit;
-      transition: transform 0.1s, opacity 0.2s;
-    }
+    
+    .logo { text-align: center; margin-bottom: 2rem; padding-top: 1rem; }
+    .logo h1 { font-size: 1.8rem; font-weight: 700; }
+    .logo h1 span { font-weight: 300; opacity: 0.5; }
+    .logo p { font-size: 0.85rem; opacity: 0.6; margin-top: 0.3rem; }
+    
+    .connect-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+    
+    .code-input { width: 100%; padding: 1.3rem; font-size: 2rem; text-align: center; letter-spacing: 0.5rem; font-variant-numeric: tabular-nums; background: var(--surface-2); border: 2px solid var(--border); border-radius: 14px; color: var(--text); outline: none; font-family: inherit; font-weight: 700; }
+    .code-input:focus { border-color: var(--accent); }
+    .code-input::placeholder { color: var(--text-dim); letter-spacing: 0.5rem; }
+    
+    .btn-connect { padding: 1.1rem; border: none; border-radius: 14px; background: var(--accent); color: #1a120b; font-weight: 700; font-size: 1.1rem; cursor: pointer; font-family: inherit; transition: transform 0.1s, opacity 0.2s; }
     .btn-connect:active { transform: scale(0.97); }
     .btn-connect:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .status {
-      text-align: center;
-      font-size: 0.88rem;
-      min-height: 1.2rem;
-      color: var(--text-dim);
-    }
+    
+    .status { text-align: center; font-size: 0.88rem; min-height: 1.2rem; color: var(--text-dim); }
     .status.ok { color: var(--success); }
     .status.err { color: var(--danger); }
+    
+    .debug-log { margin-top: 1rem; padding: 0.8rem; background: rgba(0,0,0,0.3); border-radius: 8px; font-family: monospace; font-size: 0.75rem; color: #aaa; max-height: 120px; overflow-y: auto; text-align: left; line-height: 1.4; }
+    .debug-log div { margin-bottom: 4px; }
+    .debug-log .error { color: var(--danger); }
+    .debug-log .success { color: var(--success); }
 
-    .remote-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.5rem 0 0.8rem;
-      flex-shrink: 0;
-    }
-    .remote-channel {
-      flex: 1;
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-weight: 600;
-      font-size: 0.95rem;
-    }
-    .remote-live {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
-      font-size: 0.7rem;
-      font-weight: 700;
-      padding: 0.2rem 0.5rem;
-      border-radius: 4px;
-      background: rgba(229, 57, 53, 0.9);
-      color: #fff;
-      margin-left: 0.5rem;
-      flex-shrink: 0;
-    }
-    .remote-live-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #fff;
-      animation: pulse 1.2s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.3; }
-    }
+    .remote-header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0 0.8rem; flex-shrink: 0; }
+    .remote-channel { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 0.95rem; }
+    .remote-live { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px; background: rgba(229, 57, 53, 0.9); color: #fff; margin-left: 0.5rem; flex-shrink: 0; }
+    .remote-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
-    .remote-body {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 0.9rem;
-      overflow-y: auto;
-      padding-bottom: 1rem;
-    }
-
-    .search-wrap {
-      position: relative;
-    }
-    .search-input {
-      width: 100%;
-      padding: 0.75rem 1rem 0.75rem 2.4rem;
-      border-radius: 12px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--text);
-      font-size: 0.95rem;
-      outline: none;
-      font-family: inherit;
-    }
+    .remote-body { flex: 1; display: flex; flex-direction: column; gap: 0.9rem; overflow-y: auto; padding-bottom: 1rem; }
+    
+    .search-wrap { position: relative; }
+    .search-input { width: 100%; padding: 0.75rem 1rem 0.75rem 2.4rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 0.95rem; outline: none; font-family: inherit; }
     .search-input:focus { border-color: var(--accent); }
-    .search-icon {
-      position: absolute;
-      left: 0.8rem;
-      top: 50%;
-      transform: translateY(-50%);
-      opacity: 0.5;
-      pointer-events: none;
-    }
-
-    .pad {
-      display: grid;
-      gap: 0.6rem;
-    }
+    .search-icon { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); opacity: 0.5; pointer-events: none; }
+    
+    .pad { display: grid; gap: 0.6rem; }
     .pad-3 { grid-template-columns: repeat(3, 1fr); }
-    .pad-2 { grid-template-columns: repeat(2, 1fr); }
-
-    .btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 14px;
-      padding: 1rem 0.5rem;
-      font-size: 0.9rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 0.3rem;
-      font-family: inherit;
-      transition: transform 0.08s, background 0.15s;
-      min-height: 64px;
-    }
-    .btn:active {
-      transform: scale(0.94);
-      background: var(--surface-2);
-    }
-    .btn .icon {
-      font-size: 1.5rem;
-      line-height: 1;
-    }
-    .btn .label {
-      font-size: 0.72rem;
-      opacity: 0.7;
-      font-weight: 500;
-    }
-
-    .btn.primary {
-      background: var(--accent);
-      color: #1a120b;
-      border-color: transparent;
-    }
+    
+    .btn { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 14px; padding: 1rem 0.5rem; font-size: 0.9rem; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; font-family: inherit; transition: transform 0.08s, background 0.15s; min-height: 64px; }
+    .btn:active { transform: scale(0.94); background: var(--surface-2); }
+    .btn .icon { font-size: 1.5rem; line-height: 1; }
+    .btn .label { font-size: 0.72rem; opacity: 0.7; font-weight: 500; }
+    .btn.primary { background: var(--accent); color: #1a120b; border-color: transparent; }
     .btn.primary:active { background: #fdd835; }
-
-    .btn.danger {
-      background: rgba(255, 23, 68, 0.15);
-      border-color: rgba(255, 23, 68, 0.4);
-      color: var(--danger);
-    }
-
-    .btn.big {
-      min-height: 88px;
-    }
+    .btn.danger { background: rgba(255, 23, 68, 0.15); border-color: rgba(255, 23, 68, 0.4); color: var(--danger); }
+    .btn.big { min-height: 88px; }
     .btn.big .icon { font-size: 2rem; }
-
-    .volume-row {
-      display: flex;
-      align-items: center;
-      gap: 0.7rem;
-      padding: 0.5rem 0.8rem;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-    }
-    .volume-row .icon {
-      font-size: 1.3rem;
-      cursor: pointer;
-      padding: 0.3rem;
-    }
-    .volume-slider {
-      flex: 1;
-      -webkit-appearance: none;
-      appearance: none;
-      height: 6px;
-      background: var(--surface-2);
-      border-radius: 3px;
-      outline: none;
-    }
-    .volume-slider::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      cursor: pointer;
-    }
-    .volume-slider::-moz-range-thumb {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      cursor: pointer;
-      border: none;
-    }
-    .volume-value {
-      font-size: 0.85rem;
-      font-variant-numeric: tabular-nums;
-      min-width: 38px;
-      text-align: right;
-      opacity: 0.8;
-    }
-
-    .channels-section {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      overflow: hidden;
-    }
-    .channels-header {
-      padding: 0.7rem 1rem;
-      font-size: 0.8rem;
-      font-weight: 700;
-      opacity: 0.7;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .channels-tabs {
-      display: flex;
-      gap: 0.3rem;
-    }
-    .channels-tab {
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      background: transparent;
-      border: none;
-      color: var(--text-dim);
-      font-size: 0.75rem;
-      cursor: pointer;
-      font-family: inherit;
-    }
-    .channels-tab.active {
-      background: var(--accent);
-      color: #1a120b;
-      font-weight: 600;
-    }
-
-    .channels-list {
-      max-height: 35vh;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    .channel-row {
-      padding: 0.7rem 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
-      cursor: pointer;
-      font-size: 0.9rem;
-    }
+    
+    .volume-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.5rem 0.8rem; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+    .volume-row .icon { font-size: 1.3rem; cursor: pointer; padding: 0.3rem; }
+    .volume-slider { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; background: var(--surface-2); border-radius: 3px; outline: none; }
+    .volume-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); cursor: pointer; }
+    .volume-slider::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); cursor: pointer; border: none; }
+    .volume-value { font-size: 0.85rem; font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; opacity: 0.8; }
+    
+    .channels-section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .channels-header { padding: 0.7rem 1rem; font-size: 0.8rem; font-weight: 700; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .channels-tabs { display: flex; gap: 0.3rem; }
+    .channels-tab { padding: 0.25rem 0.6rem; border-radius: 6px; background: transparent; border: none; color: var(--text-dim); font-size: 0.75rem; cursor: pointer; font-family: inherit; }
+    .channels-tab.active { background: var(--accent); color: #1a120b; font-weight: 600; }
+    .channels-list { max-height: 35vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .channel-row { padding: 0.7rem 1rem; display: flex; align-items: center; gap: 0.6rem; border-bottom: 1px solid rgba(255,255,255,0.04); cursor: pointer; font-size: 0.9rem; }
     .channel-row:last-child { border-bottom: none; }
     .channel-row:active { background: var(--surface-2); }
-    .channel-row.active {
-      background: rgba(255, 235, 59, 0.12);
-      color: var(--accent);
-    }
-    .channel-row.active::before {
-      content: '▶';
-      font-size: 0.7rem;
-    }
-    .channel-row-name {
-      flex: 1;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .channel-row-fav {
-      color: var(--accent);
-      font-size: 0.9rem;
-    }
-    .empty-list {
-      padding: 1.5rem;
-      text-align: center;
-      opacity: 0.5;
-      font-size: 0.85rem;
-    }
-
-    .bottom-bar {
-      display: flex;
-      gap: 0.5rem;
-      padding-top: 0.5rem;
-      flex-shrink: 0;
-    }
-    .bottom-bar .btn {
-      flex: 1;
-      min-height: 52px;
-      flex-direction: row;
-      gap: 0.4rem;
-      font-size: 0.85rem;
-    }
+    .channel-row.active { background: rgba(255, 235, 59, 0.12); color: var(--accent); }
+    .channel-row.active::before { content: '▶'; font-size: 0.7rem; }
+    .channel-row-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .channel-row-fav { color: var(--accent); font-size: 0.9rem; }
+    .empty-list { padding: 1.5rem; text-align: center; opacity: 0.5; font-size: 0.85rem; }
+    
+    .bottom-bar { display: flex; gap: 0.5rem; padding-top: 0.5rem; flex-shrink: 0; }
+    .bottom-bar .btn { flex: 1; min-height: 52px; flex-direction: row; gap: 0.4rem; font-size: 0.85rem; }
     .bottom-bar .btn .icon { font-size: 1.1rem; }
-
-    .toast {
-      position: fixed;
-      bottom: 1.5rem;
-      left: 50%;
-      transform: translateX(-50%) translateY(100px);
-      background: rgba(0,0,0,0.85);
-      color: #fff;
-      padding: 0.7rem 1.2rem;
-      border-radius: 10px;
-      font-size: 0.85rem;
-      opacity: 0;
-      transition: transform 0.3s, opacity 0.3s;
-      pointer-events: none;
-      z-index: 100;
-      backdrop-filter: blur(10px);
-    }
-    .toast.show {
-      transform: translateX(-50%) translateY(0);
-      opacity: 1;
-    }
-
-    .disconnected-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.85);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      flex-direction: column;
-      gap: 1rem;
-      z-index: 200;
-      padding: 2rem;
-      text-align: center;
-    }
+    
+    .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(100px); background: rgba(0,0,0,0.85); color: #fff; padding: 0.7rem 1.2rem; border-radius: 10px; font-size: 0.85rem; opacity: 0; transition: transform 0.3s, opacity 0.3s; pointer-events: none; z-index: 100; backdrop-filter: blur(10px); }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    
+    .disconnected-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; z-index: 200; padding: 2rem; text-align: center; }
     .disconnected-overlay.show { display: flex; }
     .disconnected-overlay h2 { font-size: 1.3rem; }
     .disconnected-overlay p { opacity: 0.7; font-size: 0.9rem; }
@@ -459,18 +123,10 @@
     </div>
 
     <div class="connect-card">
-      <input
-        type="text"
-        id="codeInput"
-        class="code-input"
-        placeholder="000000"
-        maxlength="6"
-        inputmode="numeric"
-        autocomplete="off"
-        pattern="\d*"
-      >
+      <input type="text" id="codeInput" class="code-input" placeholder="000000" maxlength="6" inputmode="numeric" autocomplete="off" pattern="\d*">
       <button class="btn-connect" id="connectBtn">Подключиться</button>
       <div class="status" id="status">Введите 6-значный код с экрана ТВ</div>
+      <div class="debug-log" id="debugLog"></div>
     </div>
   </div>
 
@@ -493,33 +149,15 @@
       </div>
 
       <div class="pad pad-3">
-        <button class="btn" data-action="channel_prev">
-          <span class="icon">⏮</span>
-          <span class="label">Назад</span>
-        </button>
-        <button class="btn primary big" data-action="play_pause">
-          <span class="icon" id="playPauseIcon">⏸</span>
-          <span class="label" id="playPauseLabel">Пауза</span>
-        </button>
-        <button class="btn" data-action="channel_next">
-          <span class="icon">⏭</span>
-          <span class="label">Вперёд</span>
-        </button>
+        <button class="btn" data-action="channel_prev"><span class="icon">⏮</span><span class="label">Назад</span></button>
+        <button class="btn primary big" data-action="play_pause"><span class="icon" id="playPauseIcon">⏸</span><span class="label" id="playPauseLabel">Пауза</span></button>
+        <button class="btn" data-action="channel_next"><span class="icon">⏭</span><span class="label">Вперёд</span></button>
       </div>
 
       <div class="pad pad-3">
-        <button class="btn" data-action="volume_down">
-          <span class="icon">🔉</span>
-          <span class="label">Тише</span>
-        </button>
-        <button class="btn danger" data-action="mute">
-          <span class="icon">🔇</span>
-          <span class="label">Mute</span>
-        </button>
-        <button class="btn" data-action="volume_up">
-          <span class="icon">🔊</span>
-          <span class="label">Громче</span>
-        </button>
+        <button class="btn" data-action="volume_down"><span class="icon">🔉</span><span class="label">Тише</span></button>
+        <button class="btn danger" data-action="mute"><span class="icon">🔇</span><span class="label">Mute</span></button>
+        <button class="btn" data-action="volume_up"><span class="icon">🔊</span><span class="label">Громче</span></button>
       </div>
 
       <div class="channels-section">
@@ -537,18 +175,9 @@
     </div>
 
     <div class="bottom-bar">
-      <button class="btn" id="favBtn">
-        <span class="icon">☆</span>
-        <span>В избранное</span>
-      </button>
-      <button class="btn" data-action="fullscreen">
-        <span class="icon">⛶</span>
-        <span>Экран</span>
-      </button>
-      <button class="btn" data-action="pip">
-        <span class="icon">⧉</span>
-        <span>PiP</span>
-      </button>
+      <button class="btn" id="favBtn"><span class="icon">☆</span><span>В избранное</span></button>
+      <button class="btn" data-action="fullscreen"><span class="icon">⛶</span><span>Экран</span></button>
+      <button class="btn" data-action="pip"><span class="icon">⧉</span><span>PiP</span></button>
     </div>
   </div>
 
@@ -561,17 +190,14 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
-    const MQTT_TOPIC_PREFIX = 'kizamia-tv-remote';
-
+    const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
     let mqttClient = null;
     let currentState = null;
     let channelFilter = 'all';
     let searchQuery = '';
     let tvCode = '';
-    let topicToTv = '';
-    let topicToRemote = '';
-
+    let topicCmd = '';
+    let topicState = '';
     const LS_TV_CODE = 'kizamiaRemoteTvCode';
 
     const connectScreen = document.getElementById('connectScreen');
@@ -579,6 +205,7 @@
     const codeInput = document.getElementById('codeInput');
     const connectBtn = document.getElementById('connectBtn');
     const statusEl = document.getElementById('status');
+    const debugLog = document.getElementById('debugLog');
     const currentChannelName = document.getElementById('currentChannelName');
     const channelsList = document.getElementById('channelsList');
     const searchInput = document.getElementById('searchInput');
@@ -590,6 +217,15 @@
     const favBtn = document.getElementById('favBtn');
     const disconnectedOverlay = document.getElementById('disconnectedOverlay');
     const toast = document.getElementById('toast');
+
+    function log(msg, type = '') {
+      console.log('[REMOTE]', msg);
+      const div = document.createElement('div');
+      div.textContent = '> ' + msg;
+      if (type) div.className = type;
+      debugLog.appendChild(div);
+      debugLog.scrollTop = debugLog.scrollHeight;
+    }
 
     function showToast(msg) {
       toast.textContent = msg;
@@ -603,12 +239,15 @@
     }
 
     function sendCommand(action, payload = {}) {
-      if (!mqttClient || !mqttClient.connected) return;
+      if (!mqttClient || !mqttClient.connected) {
+        log('⚠ Не подключено к брокеру', 'error');
+        return;
+      }
       try {
-        mqttClient.publish(topicToTv, JSON.stringify({ action, ...payload }), { qos: 0 });
+        mqttClient.publish(topicCmd, JSON.stringify({ action, ...payload }), { qos: 0 });
         vibrate();
       } catch (e) {
-        console.warn('Send failed:', e);
+        log('⚠ Ошибка отправки: ' + e.message, 'error');
       }
     }
 
@@ -616,11 +255,13 @@
     const autoCode = urlParams.get('code');
     if (autoCode && /^\d{6}$/.test(autoCode)) {
       codeInput.value = autoCode;
-      setTimeout(() => connectBtn.click(), 400);
+      log('🔗 Код получен из ссылки');
+      setTimeout(() => connectBtn.click(), 500);
     } else {
       const savedCode = localStorage.getItem(LS_TV_CODE);
       if (savedCode && /^\d{6}$/.test(savedCode)) {
         codeInput.value = savedCode;
+        log('💾 Код восстановлен из памяти');
       }
     }
 
@@ -631,39 +272,44 @@
     function connectToTv(code) {
       tvCode = code;
       localStorage.setItem(LS_TV_CODE, tvCode);
-      topicToTv = MQTT_TOPIC_PREFIX + '/' + code + '/to-tv';
-      topicToRemote = MQTT_TOPIC_PREFIX + '/' + code + '/to-remote';
+      topicCmd = 'kizamia/tv/' + code + '/cmd';
+      topicState = 'kizamia/tv/' + code + '/state';
 
       const clientId = 'remote-' + code + '-' + Math.random().toString(16).substring(2, 8);
 
-      if (mqttClient) {
-        try { mqttClient.end(true); } catch (e) {}
-      }
+      if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
 
+      log('📡 Подключение к HiveMQ...');
       mqttClient = mqtt.connect(MQTT_BROKER, {
         clientId: clientId,
         clean: true,
-        reconnectPeriod: 2000,
+        keepalive: 30,
+        reconnectPeriod: 3000,
         connectTimeout: 10000
       });
 
       mqttClient.on('connect', () => {
-        mqttClient.subscribe(topicToRemote, { qos: 1 }, (err) => {
+        log('✓ Соединение с брокером установлено', 'success');
+        log('📥 Подписка на канал ТВ...');
+        mqttClient.subscribe(topicState, { qos: 1 }, (err) => {
           if (err) {
+            log('❌ Ошибка подписки: ' + err.message, 'error');
             statusEl.textContent = 'Ошибка подписки';
             statusEl.className = 'status err';
             connectBtn.disabled = false;
             return;
           }
+          log('✓ Подписка успешна', 'success');
           connectScreen.classList.add('hidden');
           remoteScreen.classList.remove('hidden');
           showToast('✓ Подключено к ТВ');
+          log('📤 Отправка приветствия ТВ...');
           sendCommand('hello');
         });
       });
 
       mqttClient.on('message', (topic, message) => {
-        if (topic !== topicToRemote) return;
+        if (topic !== topicState) return;
         try {
           const data = JSON.parse(message.toString());
           if (data.action === 'state_update') {
@@ -671,22 +317,24 @@
             renderState();
           }
         } catch (e) {
-          console.warn('Parse error:', e);
+          log('⚠ Ошибка парсинга данных', 'error');
         }
       });
 
       mqttClient.on('error', (err) => {
-        console.error('MQTT error:', err);
+        log('❌ Ошибка MQTT: ' + err.message, 'error');
         statusEl.textContent = 'Ошибка соединения';
         statusEl.className = 'status err';
         connectBtn.disabled = false;
       });
 
       mqttClient.on('offline', () => {
+        log('⚠ Соединение разорвано', 'error');
         disconnectedOverlay.classList.add('show');
       });
 
       mqttClient.on('reconnect', () => {
+        log('🔄 Попытка переподключения...');
         disconnectedOverlay.classList.remove('show');
       });
     }
@@ -694,11 +342,12 @@
     connectBtn.addEventListener('click', () => {
       const code = codeInput.value.trim();
       if (code.length !== 6 || !/^\d+$/.test(code)) {
-        statusEl.textContent = 'Введите 6-значный цифровой код';
+        statusEl.textContent = 'Введите ровно 6 цифр';
         statusEl.className = 'status err';
         return;
       }
 
+      debugLog.innerHTML = ''; // Очистить лог
       connectBtn.disabled = true;
       statusEl.textContent = 'Подключение...';
       statusEl.className = 'status';
@@ -748,12 +397,10 @@
       }
 
       let list = currentState.channels;
-
       if (channelFilter === 'fav') {
         const favUrls = new Set((currentState.favorites || []).map(f => f.url));
         list = list.filter(c => favUrls.has(c.url));
       }
-
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         list = list.filter(c => c.name.toLowerCase().includes(q));
@@ -770,16 +417,13 @@
       const html = list.map(c => {
         const isActive = c.url === currentUrl;
         const isFav = favUrls.has(c.url);
-        return `
-          <div class="channel-row ${isActive ? 'active' : ''}" data-url="${escapeHtml(c.url)}">
-            <span class="channel-row-name">${escapeHtml(c.name)}</span>
-            ${isFav ? '<span class="channel-row-fav">★</span>' : ''}
-          </div>
-        `;
+        return `<div class="channel-row ${isActive ? 'active' : ''}" data-url="${escapeHtml(c.url)}">
+          <span class="channel-row-name">${escapeHtml(c.name)}</span>
+          ${isFav ? '<span class="channel-row-fav">★</span>' : ''}
+        </div>`;
       }).join('');
 
       channelsList.innerHTML = html;
-
       channelsList.querySelectorAll('.channel-row').forEach(row => {
         row.addEventListener('click', () => {
           sendCommand('channel_by_url', { url: row.dataset.url });
@@ -789,15 +433,11 @@
     }
 
     function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, c => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[c]));
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
     document.querySelectorAll('.btn[data-action]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        sendCommand(btn.dataset.action);
-      });
+      btn.addEventListener('click', () => sendCommand(btn.dataset.action));
     });
 
     let volumeDebounce = null;
@@ -806,18 +446,11 @@
       volumeValue.textContent = val + '%';
       muteBtn.textContent = val === 0 ? '🔇' : (val < 40 ? '🔈' : val < 70 ? '🔉' : '🔊');
       clearTimeout(volumeDebounce);
-      volumeDebounce = setTimeout(() => {
-        sendCommand('volume_set', { value: val / 100 });
-      }, 80);
+      volumeDebounce = setTimeout(() => sendCommand('volume_set', { value: val / 100 }), 80);
     });
 
-    muteBtn.addEventListener('click', () => {
-      sendCommand('mute');
-    });
-
-    favBtn.addEventListener('click', () => {
-      sendCommand('toggle_favorite');
-    });
+    muteBtn.addEventListener('click', () => sendCommand('mute'));
+    favBtn.addEventListener('click', () => sendCommand('toggle_favorite'));
 
     let searchDebounce = null;
     searchInput.addEventListener('input', () => {
