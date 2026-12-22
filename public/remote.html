@@ -190,7 +190,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+    const MQTT_BROKER = 'wss://mqtt.eclipseprojects.io:443/mqtt';
     let mqttClient = null;
     let currentState = null;
     let channelFilter = 'all';
@@ -283,13 +283,13 @@
 
       if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
 
-      log('📡 Подключение к брокеру...');
+      log('📡 Подключение к брокеру Eclipse...');
       mqttClient = mqtt.connect(MQTT_BROKER, {
         clientId: clientId,
         clean: true,
-        keepalive: 30,
-        reconnectPeriod: 3000,
-        connectTimeout: 10000
+        keepalive: 60,
+        reconnectPeriod: 5000,
+        connectTimeout: 15000
       });
 
       mqttClient.on('connect', () => {
@@ -306,10 +306,8 @@
           log('✓ Подписка успешна. Ожидаем ответ от ТВ...', 'success');
           statusEl.textContent = 'Ожидаем ответ от ТВ...';
           
-          // Отправляем запрос на сопряжение
           sendCommand('hello');
 
-          // Запускаем таймаут: если за 4 секунды ТВ не ответит, значит код неверный или ТВ офлайн
           pairingTimeout = setTimeout(() => {
             if (!isPaired) {
               log('❌ Время ожидания истекло. ТВ не отвечает.', 'error');
@@ -318,7 +316,7 @@
               connectBtn.disabled = false;
               mqttClient.end(true);
             }
-          }, 4000);
+          }, 5000);
         });
       });
 
@@ -371,7 +369,7 @@
         return;
       }
 
-      debugLog.innerHTML = ''; // Очистить лог
+      debugLog.innerHTML = '';
       connectBtn.disabled = true;
       statusEl.textContent = 'Подключение...';
       statusEl.className = 'status';
