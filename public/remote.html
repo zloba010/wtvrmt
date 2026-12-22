@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Kizamia Remote</title>
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
       --bg: #1a120b;
@@ -93,33 +93,35 @@
 
     .code-input {
       width: 100%;
-      padding: 1.1rem;
-      font-size: 1.2rem;
+      padding: 1.3rem;
+      font-size: 2rem;
       text-align: center;
-      letter-spacing: 0.2rem;
+      letter-spacing: 0.5rem;
+      font-variant-numeric: tabular-nums;
       background: var(--surface-2);
       border: 2px solid var(--border);
       border-radius: 14px;
       color: var(--text);
       outline: none;
       font-family: inherit;
-      font-weight: 600;
+      font-weight: 700;
     }
     .code-input:focus {
       border-color: var(--accent);
     }
     .code-input::placeholder {
       color: var(--text-dim);
+      letter-spacing: 0.5rem;
     }
 
     .btn-connect {
-      padding: 1rem;
+      padding: 1.1rem;
       border: none;
       border-radius: 14px;
       background: var(--accent);
       color: #1a120b;
       font-weight: 700;
-      font-size: 1.05rem;
+      font-size: 1.1rem;
       cursor: pointer;
       font-family: inherit;
       transition: transform 0.1s, opacity 0.2s;
@@ -461,11 +463,14 @@
         type="text"
         id="codeInput"
         class="code-input"
-        placeholder="Введите код (например: tv-abc12345)"
+        placeholder="000000"
+        maxlength="6"
+        inputmode="numeric"
         autocomplete="off"
+        pattern="\d*"
       >
       <button class="btn-connect" id="connectBtn">Подключиться</button>
-      <div class="status" id="status">Введите код с экрана ТВ</div>
+      <div class="status" id="status">Введите 6-значный код с экрана ТВ</div>
     </div>
   </div>
 
@@ -556,15 +561,18 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    let peer = null;
-    let conn = null;
+    const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
+    const MQTT_TOPIC_PREFIX = 'kizamia-tv-remote';
+
+    let mqttClient = null;
     let currentState = null;
     let channelFilter = 'all';
     let searchQuery = '';
-    let tvPeerId = null;
+    let tvCode = '';
+    let topicToTv = '';
+    let topicToRemote = '';
 
-    const LS_REMOTE_PEER_ID = 'kizamiaRemotePeerId';
-    const LS_TV_PEER_ID = 'kizamiaRemoteTvPeerId';
+    const LS_TV_CODE = 'kizamiaRemoteTvCode';
 
     const connectScreen = document.getElementById('connectScreen');
     const remoteScreen = document.getElementById('remoteScreen');
@@ -595,9 +603,9 @@
     }
 
     function sendCommand(action, payload = {}) {
-      if (!conn || !conn.open) return;
+      if (!mqttClient || !mqttClient.connected) return;
       try {
-        conn.send({ action, ...payload });
+        mqttClient.publish(topicToTv, JSON.stringify({ action, ...payload }), { qos: 0 });
         vibrate();
       } catch (e) {
         console.warn('Send failed:', e);
@@ -606,21 +614,87 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const autoCode = urlParams.get('code');
-    if (autoCode) {
+    if (autoCode && /^\d{6}$/.test(autoCode)) {
       codeInput.value = autoCode;
-      setTimeout(() => connectBtn.click(), 300);
+      setTimeout(() => connectBtn.click(), 400);
     } else {
-      const savedTvId = localStorage.getItem(LS_TV_PEER_ID);
-      if (savedTvId) {
-        codeInput.value = savedTvId;
-        setTimeout(() => connectBtn.click(), 300);
+      const savedCode = localStorage.getItem(LS_TV_CODE);
+      if (savedCode && /^\d{6}$/.test(savedCode)) {
+        codeInput.value = savedCode;
       }
+    }
+
+    codeInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+    });
+
+    function connectToTv(code) {
+      tvCode = code;
+      localStorage.setItem(LS_TV_CODE, tvCode);
+      topicToTv = MQTT_TOPIC_PREFIX + '/' + code + '/to-tv';
+      topicToRemote = MQTT_TOPIC_PREFIX + '/' + code + '/to-remote';
+
+      const clientId = 'remote-' + code + '-' + Math.random().toString(16).substring(2, 8);
+
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+      }
+
+      mqttClient = mqtt.connect(MQTT_BROKER, {
+        clientId: clientId,
+        clean: true,
+        reconnectPeriod: 2000,
+        connectTimeout: 10000
+      });
+
+      mqttClient.on('connect', () => {
+        mqttClient.subscribe(topicToRemote, { qos: 1 }, (err) => {
+          if (err) {
+            statusEl.textContent = 'Ошибка подписки';
+            statusEl.className = 'status err';
+            connectBtn.disabled = false;
+            return;
+          }
+          connectScreen.classList.add('hidden');
+          remoteScreen.classList.remove('hidden');
+          showToast('✓ Подключено к ТВ');
+          sendCommand('hello');
+        });
+      });
+
+      mqttClient.on('message', (topic, message) => {
+        if (topic !== topicToRemote) return;
+        try {
+          const data = JSON.parse(message.toString());
+          if (data.action === 'state_update') {
+            currentState = data;
+            renderState();
+          }
+        } catch (e) {
+          console.warn('Parse error:', e);
+        }
+      });
+
+      mqttClient.on('error', (err) => {
+        console.error('MQTT error:', err);
+        statusEl.textContent = 'Ошибка соединения';
+        statusEl.className = 'status err';
+        connectBtn.disabled = false;
+      });
+
+      mqttClient.on('offline', () => {
+        disconnectedOverlay.classList.add('show');
+      });
+
+      mqttClient.on('reconnect', () => {
+        disconnectedOverlay.classList.remove('show');
+      });
     }
 
     connectBtn.addEventListener('click', () => {
       const code = codeInput.value.trim();
-      if (!code) {
-        statusEl.textContent = 'Введите код';
+      if (code.length !== 6 || !/^\d+$/.test(code)) {
+        statusEl.textContent = 'Введите 6-значный цифровой код';
         statusEl.className = 'status err';
         return;
       }
@@ -629,56 +703,7 @@
       statusEl.textContent = 'Подключение...';
       statusEl.className = 'status';
 
-      tvPeerId = code;
-      localStorage.setItem(LS_TV_PEER_ID, tvPeerId);
-
-      const savedPeerId = localStorage.getItem(LS_REMOTE_PEER_ID);
-      const remotePeerId = savedPeerId || 'remote-' + Math.random().toString(36).substring(2, 10);
-      localStorage.setItem(LS_REMOTE_PEER_ID, remotePeerId);
-
-      peer = new Peer(remotePeerId, { debug: 1 });
-
-      peer.on('open', () => {
-        console.log('Remote Peer ID:', remotePeerId);
-        conn = peer.connect(tvPeerId, { reliable: true });
-
-        conn.on('open', () => {
-          connectScreen.classList.add('hidden');
-          remoteScreen.classList.remove('hidden');
-          showToast('✓ Подключено к ТВ');
-          sendCommand('get_state');
-        });
-
-        conn.on('data', (data) => {
-          if (data.action === 'state_update') {
-            currentState = data;
-            renderState();
-          }
-        });
-
-        conn.on('close', () => {
-          disconnectedOverlay.classList.add('show');
-        });
-
-        conn.on('error', (err) => {
-          console.error('Connection error:', err);
-          statusEl.textContent = 'Ошибка соединения';
-          statusEl.className = 'status err';
-          connectBtn.disabled = false;
-        });
-      });
-
-      peer.on('error', (err) => {
-        console.error('Peer error:', err);
-        statusEl.textContent = 'Не удалось подключиться к ТВ';
-        statusEl.className = 'status err';
-        connectBtn.disabled = false;
-      });
-
-      peer.on('disconnected', () => {
-        console.log('Peer disconnected, reconnecting...');
-        peer.reconnect();
-      });
+      connectToTv(code);
     });
 
     codeInput.addEventListener('keydown', (e) => {
