@@ -30,6 +30,9 @@ const EPG_URLS = [
   'https://epg.pw/xmltv/epg_RU.xml'
 ];
 
+const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
+const MQTT_TOPIC_PREFIX = 'kizamia-tv-remote';
+
 const loaderScreen = document.getElementById('loaderScreen');
 const playerScreen = document.getElementById('playerScreen');
 const loaderStatus = document.getElementById('loaderStatus');
@@ -82,7 +85,7 @@ const remoteStatus = document.getElementById('remoteStatus');
 
 const LS_PLAYLIST = 'kizamiaWebTVPlaylist';
 const LS_FAVORITES = 'kizamiaWebTVFavorites';
-const LS_TV_PEER_ID = 'kizamiaWebTVPeerId';
+const LS_REMOTE_CODE = 'kizamiaWebTVRemoteCode';
 
 const isTouchDevice = window.matchMedia('(hover: none)').matches || 'ontouchstart' in window;
 
@@ -99,10 +102,11 @@ let epgUpdateTimer = null;
 let mainPlaylistCache = null;
 let playbackToken = 0;
 
-let peer = null;
-let remoteConnection = null;
-let tvPeerId = null;
+let mqttClient = null;
+let remoteCode = '';
 let remoteConnected = false;
+let topicToTv = '';
+let topicToRemote = '';
 
 function loadFavorites() {
   try {
@@ -1064,181 +1068,157 @@ nextBtn.addEventListener('click', () => {
   playChannel(idx);
 });
 
-function generateTvPeerId() {
-  return 'tv-' + Math.random().toString(36).substring(2, 10);
+function generateRemoteCode() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-function createPeer(peerId) {
-  if (peer) {
-    try { peer.destroy(); } catch (e) {}
+function getRemoteBaseUrl() {
+  const path = window.location.pathname;
+  const dir = path.substring(0, path.lastIndexOf('/') + 1);
+  return window.location.origin + dir + 'remote.html';
+}
+
+function connectMqtt(code) {
+  if (mqttClient) {
+    try { mqttClient.end(true); } catch (e) {}
+    mqttClient = null;
   }
 
-  peer = new Peer(peerId, { debug: 1 });
+  remoteCode = code;
+  topicToTv = MQTT_TOPIC_PREFIX + '/' + code + '/to-tv';
+  topicToRemote = MQTT_TOPIC_PREFIX + '/' + code + '/to-remote';
 
-  peer.on('open', (id) => {
-    tvPeerId = id;
-    localStorage.setItem(LS_TV_PEER_ID, id);
+  const clientId = 'tv-' + code + '-' + Math.random().toString(16).substring(2, 8);
+
+  mqttClient = mqtt.connect(MQTT_BROKER, {
+    clientId: clientId,
+    clean: true,
+    reconnectPeriod: 2000,
+    connectTimeout: 10000
   });
 
-  peer.on('connection', (conn) => {
-    remoteConnection = conn;
-    setupConnection(conn);
-  });
-
-  peer.on('error', (err) => {
-    console.error('Peer error:', err);
-    if (err.type === 'unavailable-id') {
-      localStorage.removeItem(LS_TV_PEER_ID);
-      remoteStatus.innerHTML = '<div class="remote-hint">Ошибка: ID занят. Попробуйте снова.</div>';
-      remoteStatus.classList.add('error');
-      remoteToggleBtn.textContent = '📱 Подключить пульт';
-    }
-  });
-
-  peer.on('disconnected', () => {
-    peer.reconnect();
-  });
-}
-
-function setupConnection(conn) {
-  conn.on('open', () => {
-    remoteConnected = true;
-    remoteToggleBtn.textContent = '✕ Отключить пульт';
-    remoteStatus.innerHTML = `
-      <div class="remote-code-display">
-        <div class="remote-code-label">Код для подключения:</div>
-        <div class="remote-code-value">${tvPeerId}</div>
-        <div class="remote-link-wrap">
-          <a href="${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${tvPeerId}" target="_blank" class="remote-link">
-            ${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${tvPeerId}
-          </a>
-          <button type="button" class="remote-copy-btn" id="copyRemoteLink">📋</button>
-        </div>
-        <div class="remote-connected-count">✓ Пульт подключен!</div>
-      </div>
-    `;
-    remoteStatus.classList.add('active');
-    remoteStatus.classList.remove('error');
-
-    document.getElementById('copyRemoteLink').addEventListener('click', () => {
-      const url = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${tvPeerId}`;
-      navigator.clipboard.writeText(url).then(() => {
-        const btn = document.getElementById('copyRemoteLink');
-        btn.textContent = '✓';
-        setTimeout(() => btn.textContent = '📋', 1500);
-      });
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe(topicToTv, { qos: 1 }, (err) => {
+      if (err) {
+        console.error('Subscribe error:', err);
+        return;
+      }
+      remoteConnected = true;
+      updateRemoteUIConnected();
+      broadcastState();
     });
-
-    broadcastState();
   });
 
-  conn.on('data', (data) => {
-    handleRemoteCommand(data);
-  });
-
-  conn.on('close', () => {
-    remoteConnected = false;
-    remoteConnection = null;
-    remoteStatus.innerHTML = `
-      <div class="remote-code-display">
-        <div class="remote-code-label">Код для подключения:</div>
-        <div class="remote-code-value">${tvPeerId}</div>
-        <div class="remote-hint">Пульт отключен. Ожидание переподключения...</div>
-      </div>
-    `;
-  });
-
-  conn.on('error', (err) => {
-    console.error('Connection error:', err);
-  });
-}
-
-function connectRemote() {
-  remoteToggleBtn.disabled = true;
-  remoteToggleBtn.textContent = 'Подключение...';
-  remoteStatus.classList.remove('hidden');
-  remoteStatus.textContent = 'Инициализация...';
-  remoteStatus.className = 'remote-status';
-
-  const savedId = localStorage.getItem(LS_TV_PEER_ID);
-  const newId = savedId || generateTvPeerId();
-
-  createPeer(newId);
-
-  remoteToggleBtn.disabled = false;
-  remoteToggleBtn.textContent = '✕ Отключить пульт';
-  remoteStatus.innerHTML = `
-    <div class="remote-code-display">
-      <div class="remote-code-label">Код для подключения:</div>
-      <div class="remote-code-value">${newId}</div>
-      <div class="remote-link-wrap">
-        <a href="${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${newId}" target="_blank" class="remote-link">
-          ${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${newId}
-        </a>
-        <button type="button" class="remote-copy-btn" id="copyRemoteLink">📋</button>
-      </div>
-      <div class="remote-hint">Откройте ссылку на телефоне или введите код вручную</div>
-    </div>
-  `;
-  remoteStatus.classList.add('active');
-
-  setTimeout(() => {
-    const copyBtn = document.getElementById('copyRemoteLink');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        const url = `${window.location.origin}${window.location.pathname.replace(/[^/]*$/, '')}remote.html?code=${newId}`;
-        navigator.clipboard.writeText(url).then(() => {
-          copyBtn.textContent = '✓';
-          setTimeout(() => copyBtn.textContent = '📋', 1500);
-        });
-      });
+  mqttClient.on('message', (topic, message) => {
+    if (topic !== topicToTv) return;
+    try {
+      const data = JSON.parse(message.toString());
+      handleRemoteCommand(data);
+    } catch (e) {
+      console.warn('Parse message error:', e);
     }
-  }, 100);
+  });
+
+  mqttClient.on('error', (err) => {
+    console.error('MQTT error:', err);
+    updateRemoteUIError('Ошибка соединения с сервером');
+  });
+
+  mqttClient.on('offline', () => {
+    remoteConnected = false;
+    updateRemoteUIError('Соединение потеряно, переподключение...');
+  });
+
+  mqttClient.on('reconnect', () => {
+    updateRemoteUIReconnecting();
+  });
 }
 
-function disconnectRemote() {
-  if (remoteConnection) {
-    try { remoteConnection.close(); } catch (e) {}
-    remoteConnection = null;
-  }
-  if (peer) {
-    try { peer.destroy(); } catch (e) {}
-    peer = null;
+function disconnectMqtt() {
+  if (mqttClient) {
+    try { mqttClient.end(true); } catch (e) {}
+    mqttClient = null;
   }
   remoteConnected = false;
-  localStorage.removeItem(LS_TV_PEER_ID);
+  remoteCode = '';
+  topicToTv = '';
+  topicToRemote = '';
+  localStorage.removeItem(LS_REMOTE_CODE);
   remoteToggleBtn.textContent = '📱 Подключить пульт';
   remoteStatus.classList.add('hidden');
 }
 
+function updateRemoteUIConnected() {
+  remoteToggleBtn.textContent = '✕ Отключить пульт';
+  const remoteUrl = getRemoteBaseUrl() + '?code=' + remoteCode;
+  remoteStatus.classList.remove('hidden');
+  remoteStatus.classList.remove('error');
+  remoteStatus.classList.add('active');
+  remoteStatus.innerHTML = `
+    <div class="remote-code-display">
+      <div class="remote-code-label">Код для подключения:</div>
+      <div class="remote-code-value">${remoteCode}</div>
+      <div class="remote-link-wrap">
+        <a href="${remoteUrl}" target="_blank" class="remote-link">${remoteUrl}</a>
+        <button type="button" class="remote-copy-btn" id="copyRemoteLink">📋</button>
+      </div>
+      <div class="remote-connected-count">✓ Ожидание пульта...</div>
+    </div>
+  `;
+
+  document.getElementById('copyRemoteLink').addEventListener('click', () => {
+    navigator.clipboard.writeText(remoteUrl).then(() => {
+      const btn = document.getElementById('copyRemoteLink');
+      btn.textContent = '✓';
+      setTimeout(() => btn.textContent = '📋', 1500);
+    });
+  });
+}
+
+function updateRemoteUIError(msg) {
+  remoteStatus.classList.add('error');
+  const el = remoteStatus.querySelector('.remote-connected-count');
+  if (el) el.textContent = '⚠ ' + msg;
+}
+
+function updateRemoteUIReconnecting() {
+  const el = remoteStatus.querySelector('.remote-connected-count');
+  if (el) el.textContent = '🔄 Переподключение...';
+}
+
+function updateRemoteUIRemoteConnected() {
+  const el = remoteStatus.querySelector('.remote-connected-count');
+  if (el) {
+    el.textContent = '✓ Пульт подключен!';
+    el.style.color = '#2e7d32';
+  }
+}
+
 function initRemoteControl() {
   remoteToggleBtn.addEventListener('click', () => {
-    if (peer && peer.open && remoteConnected) {
-      disconnectRemote();
+    if (mqttClient && remoteConnected) {
+      disconnectMqtt();
       return;
     }
-    connectRemote();
+    const code = generateRemoteCode();
+    localStorage.setItem(LS_REMOTE_CODE, code);
+    connectMqtt(code);
   });
 
-  const savedPeerId = localStorage.getItem(LS_TV_PEER_ID);
-  if (savedPeerId) {
-    tvPeerId = savedPeerId;
-    remoteToggleBtn.textContent = '✕ Отключить пульт';
-    remoteStatus.classList.remove('hidden');
-    remoteStatus.innerHTML = `
-      <div class="remote-code-display">
-        <div class="remote-code-label">Код для подключения:</div>
-        <div class="remote-code-value">${savedPeerId}</div>
-        <div class="remote-hint">Ожидание подключения пульта...</div>
-      </div>
-    `;
-    remoteStatus.classList.add('active');
-    createPeer(savedPeerId);
+  const savedCode = localStorage.getItem(LS_REMOTE_CODE);
+  if (savedCode) {
+    connectMqtt(savedCode);
   }
 }
 
 function handleRemoteCommand(cmd) {
   if (!cmd || !cmd.action) return;
+
+  if (cmd.action === 'hello') {
+    updateRemoteUIRemoteConnected();
+    broadcastState();
+    return;
+  }
 
   switch (cmd.action) {
     case 'play_pause':
@@ -1294,7 +1274,7 @@ function handleRemoteCommand(cmd) {
 }
 
 function broadcastState() {
-  if (!remoteConnection || !remoteConnection.open) return;
+  if (!mqttClient || !remoteConnected || !topicToRemote) return;
 
   const state = {
     action: 'state_update',
@@ -1317,9 +1297,9 @@ function broadcastState() {
   };
 
   try {
-    remoteConnection.send(state);
+    mqttClient.publish(topicToRemote, JSON.stringify(state), { qos: 0 });
   } catch (e) {
-    console.warn('Failed to send state:', e);
+    console.warn('Failed to publish state:', e);
   }
 }
 
