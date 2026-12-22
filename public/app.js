@@ -4,6 +4,7 @@ let themeIdx = 0;
 const savedTheme = localStorage.getItem('kizamiaWebTVTheme');
 if (THEMES.includes(savedTheme)) themeIdx = THEMES.indexOf(savedTheme);
 const themeBtn = document.getElementById('themeToggle');
+
 function applyTheme() {
   document.body.setAttribute('data-theme', THEMES[themeIdx]);
   themeBtn.textContent = ICONS[themeIdx];
@@ -25,12 +26,7 @@ const SVG_ICONS = {
 
 const MAIN_PLAYLIST_URL = 'https://ngrch.github.io/iptv/ru.m3u';
 const HLS_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1';
-const EPG_URLS = [
-  'https://iptvx.one/EPG_LITE',
-  'https://epg.pw/xmltv/epg_RU.xml'
-];
-const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
-const MQTT_TOPIC_PREFIX = 'kizamia-tv-remote';
+const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
 
 const loaderScreen = document.getElementById('loaderScreen');
 const playerScreen = document.getElementById('playerScreen');
@@ -66,9 +62,6 @@ const qualitySelect = document.getElementById('qualitySelect');
 const pipBtn = document.getElementById('pipBtn');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
 
-const epgTitle = document.getElementById('epgTitle');
-const epgTime = document.getElementById('epgTime');
-
 const channelListEl = document.getElementById('channelList');
 const favoritesBlock = document.getElementById('favoritesBlock');
 const favoritesList = document.getElementById('favoritesList');
@@ -93,21 +86,14 @@ let currentIndex = -1;
 let currentChannel = null;
 let hls = null;
 let favorites = [];
-let epgData = null;
-let epgLoaded = false;
-let epgLoading = false;
-let epgRetryTimer = null;
-let epgUpdateTimer = null;
-let epgRetryCount = 0;
-const MAX_EPG_RETRIES = 5;
 let mainPlaylistCache = null;
 let playbackToken = 0;
 
 let mqttClient = null;
 let remoteCode = '';
 let remoteConnected = false;
-let topicToTv = '';
-let topicToRemote = '';
+let topicCmd = '';
+let topicState = '';
 
 function loadFavorites() {
   try {
@@ -116,17 +102,11 @@ function loadFavorites() {
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) return [];
     return arr.filter(x => x && typeof x.url === 'string' && x.url);
-  } catch (e) {
-    return [];
-  }
+  } catch (e) { return []; }
 }
 
 function saveFavorites() {
-  try {
-    localStorage.setItem(LS_FAVORITES, JSON.stringify(favorites));
-  } catch (e) {
-    console.warn('Не удалось сохранить избранное:', e);
-  }
+  try { localStorage.setItem(LS_FAVORITES, JSON.stringify(favorites)); } catch (e) {}
 }
 
 function isFavorite(url) {
@@ -151,15 +131,11 @@ function setStatus(text, type = '') {
 }
 
 function extractExtInfName(line) {
-  let inQuotes = false;
-  let lastComma = -1;
+  let inQuotes = false, lastComma = -1;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-    } else if (ch === ',' && !inQuotes) {
-      lastComma = i;
-    }
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (ch === ',' && !inQuotes) lastComma = i;
   }
   if (lastComma !== -1) {
     const after = line.slice(lastComma + 1).trim();
@@ -174,181 +150,16 @@ function parseM3U(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const result = [];
   let current = null;
-
   for (const line of lines) {
     if (line.startsWith('#EXTINF')) {
-      const name = extractExtInfName(line);
-      const tvgIdMatch = line.match(/tvg-id="([^"]+)"/);
-      current = { name, url: '', tvgId: tvgIdMatch ? tvgIdMatch[1] : null };
+      current = { name: extractExtInfName(line), url: '', tvgId: (line.match(/tvg-id="([^"]+)"/) || [])[1] || null };
     } else if (/^https?:\/\//i.test(line) && current) {
       current.url = line;
       result.push(current);
       current = null;
     }
   }
-
   return result.filter(c => c.url);
-}
-
-function decodeEntities(s) {
-  return s
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
-}
-
-function parseXMLTVDate(str) {
-  if (!str) return null;
-  const m = str.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/);
-  if (!m) return null;
-  const [, Y, M, D, h, min, s, tz] = m;
-  let iso = `${Y}-${M}-${D}T${h}:${min}:${s}`;
-  if (tz) iso += tz.replace(/(\d{2})(\d{2})/, '$1:$2');
-  return new Date(iso);
-}
-
-function parseXMLTV(text) {
-  const map = new Map();
-  const progRe = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/g;
-  let m;
-  while ((m = progRe.exec(text))) {
-    const attrs = m[1];
-    const body = m[2];
-    const chM = attrs.match(/channel="([^"]+)"/);
-    if (!chM) continue;
-    const startM = attrs.match(/start="([^"]+)"/);
-    const stopM = attrs.match(/stop="([^"]+)"/);
-    if (!startM || !stopM) continue;
-    const start = parseXMLTVDate(startM[1]);
-    const stop = parseXMLTVDate(stopM[1]);
-    if (!start || !stop) continue;
-    const titleM = body.match(/<title[^>]*>([\s\S]*?)<\/title>/);
-    const title = titleM ? decodeEntities(titleM[1]).trim() : '';
-    const ch = chM[1];
-    let arr = map.get(ch);
-    if (!arr) {
-      arr = [];
-      map.set(ch, arr);
-    }
-    arr.push({ start, stop, title });
-  }
-  return map;
-}
-
-function hasAnyTvgId() {
-  for (let i = 0; i < channels.length; i++) {
-    if (channels[i].tvgId) return true;
-  }
-  return false;
-}
-
-async function fetchWithCORSFallback(url) {
-  const proxies = [
-    'https://corsproxy.io/?' + encodeURIComponent(url),
-    'https://api.allorigins.win/raw?url=' + encodeURIComponent(url)
-  ];
-  
-  for (const proxyUrl of proxies) {
-    try {
-      const res = await fetch(proxyUrl);
-      if (!res.ok) continue;
-      return await res.text();
-    } catch (e) {
-      console.warn('Прокси не ответил:', proxyUrl);
-      continue;
-    }
-  }
-  throw new Error('Все CORS-прокси недоступны');
-}
-
-async function loadEPG() {
-  if (epgLoaded || epgLoading) return;
-  if (!hasAnyTvgId()) return;
-
-  epgLoading = true;
-  try {
-    for (const url of EPG_URLS) {
-      try {
-        const text = await fetchWithCORSFallback(url);
-        const map = parseXMLTV(text);
-        if (map.size === 0) continue;
-        
-        epgData = map;
-        epgLoaded = true;
-        updateEPG();
-        console.log('✅ EPG успешно загружен через прокси:', url);
-        return;
-      } catch (e) {
-        console.warn('Не удалось загрузить EPG из:', url, e);
-      }
-    }
-  } finally {
-    epgLoading = false;
-  }
-}
-
-function formatClock(date) {
-  if (!(date instanceof Date)) return '';
-  return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-}
-
-function updateEPG() {
-  if (!currentChannel || !currentChannel.tvgId) {
-    epgTitle.textContent = 'Нет данных о программе';
-    epgTime.textContent = '';
-    return;
-  }
-  if (!epgLoaded) {
-    epgTitle.textContent = epgLoading ? 'Загрузка программы…' : 'Нет данных о программе';
-    epgTime.textContent = '';
-    return;
-  }
-  const list = epgData.get(currentChannel.tvgId);
-  if (!list || list.length === 0) {
-    epgTitle.textContent = 'Нет данных о программе';
-    epgTime.textContent = '';
-    return;
-  }
-  const now = new Date();
-  const current = list.find(p => now >= p.start && now < p.stop);
-  if (current) {
-    epgTitle.textContent = current.title || 'Без названия';
-    epgTime.textContent = `${formatClock(current.start)} — ${formatClock(current.stop)}`;
-  } else {
-    epgTitle.textContent = 'Нет данных о программе';
-    epgTime.textContent = '';
-  }
-}
-
-function startEpgTimers() {
-  loadEPG();
-  
-  if (!epgRetryTimer) {
-    epgRetryTimer = setInterval(() => {
-      if (epgLoaded) {
-        clearInterval(epgRetryTimer);
-        epgRetryTimer = null;
-        return;
-      }
-      
-      if (epgRetryCount >= MAX_EPG_RETRIES) {
-        console.warn('⚠️ Загрузка EPG остановлена после ' + MAX_EPG_RETRIES + ' попыток. Обновите страницу позже.');
-        clearInterval(epgRetryTimer);
-        epgRetryTimer = null;
-        return;
-      }
-      
-      epgRetryCount++;
-      loadEPG();
-    }, 15000);
-  }
-  
-  if (!epgUpdateTimer) {
-    epgUpdateTimer = setInterval(updateEPG, 60000);
-  }
 }
 
 let hlsLoaderPromise = null;
@@ -360,20 +171,13 @@ function ensureHls() {
     s.src = HLS_SCRIPT_URL;
     s.async = true;
     s.onload = () => resolve(window.Hls);
-    s.onerror = () => {
-      hlsLoaderPromise = null;
-      reject(new Error('Не удалось загрузить hls.js'));
-    };
+    s.onerror = () => { hlsLoaderPromise = null; reject(new Error('Не удалось загрузить hls.js')); };
     document.head.appendChild(s);
   });
   return hlsLoaderPromise;
 }
 
-let uiTimer = null;
-let clickTimer = null;
-let lastShowUi = 0;
-let lastLiveText = null;
-let lastGoLiveVisible = null;
+let uiTimer = null, clickTimer = null, lastShowUi = 0, lastLiveText = null, lastGoLiveVisible = null;
 
 function initPlayerUI() {
   playPauseBtn.innerHTML = SVG_ICONS.play;
@@ -383,129 +187,51 @@ function initPlayerUI() {
 
   if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function') {
     pipBtn.classList.remove('hidden');
-  } else {
-    pipBtn.classList.add('hidden');
   }
 
   playPauseBtn.addEventListener('click', togglePlay);
   centerPlayBtn.addEventListener('click', togglePlay);
-
-  muteBtn.addEventListener('click', () => {
-    video.muted = !video.muted;
-    broadcastState();
-  });
-
-  volumeSlider.addEventListener('input', () => {
-    const v = parseFloat(volumeSlider.value);
-    video.volume = v;
-    video.muted = v === 0;
-    broadcastState();
-  });
-
+  muteBtn.addEventListener('click', () => { video.muted = !video.muted; broadcastState(); });
+  volumeSlider.addEventListener('input', () => { video.volume = parseFloat(volumeSlider.value); video.muted = video.volume === 0; broadcastState(); });
   fullscreenBtn.addEventListener('click', toggleFullscreen);
   pipBtn.addEventListener('click', togglePiP);
-
-  qualitySelect.addEventListener('change', () => {
-    if (!hls) return;
-    const val = Number(qualitySelect.value);
-    hls.currentLevel = val;
-  });
-
+  qualitySelect.addEventListener('change', () => { if (hls) hls.currentLevel = Number(qualitySelect.value); });
   goLiveBtn.addEventListener('click', () => {
-    const edge = getLiveEdge();
-    if (edge && isFinite(edge)) {
-      try { video.currentTime = edge; } catch (e) {}
-      video.play().catch(() => {});
-    }
+    const edge = (video.seekable && video.seekable.length > 0) ? video.seekable.end(video.seekable.length - 1) : (hls ? hls.liveSyncPosition : video.duration);
+    if (edge && isFinite(edge)) { video.currentTime = edge; video.play().catch(() => {}); }
   });
-
-  playerFavBtn.addEventListener('click', () => {
-    if (currentChannel) toggleFavorite(currentChannel);
-  });
+  playerFavBtn.addEventListener('click', () => { if (currentChannel) toggleFavorite(currentChannel); });
 
   video.addEventListener('click', () => {
-    if (isTouchDevice) {
-      togglePlay();
-      return;
-    }
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      clickTimer = null;
-      return;
-    }
-    clickTimer = setTimeout(() => {
-      clickTimer = null;
-      togglePlay();
-    }, 220);
+    if (isTouchDevice) { togglePlay(); return; }
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; return; }
+    clickTimer = setTimeout(() => { clickTimer = null; togglePlay(); }, 220);
   });
 
   if (!isTouchDevice) {
-    video.addEventListener('dblclick', () => {
-      if (clickTimer) {
-        clearTimeout(clickTimer);
-        clickTimer = null;
-      }
-      toggleFullscreen();
-    });
+    video.addEventListener('dblclick', () => { if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; } toggleFullscreen(); });
   }
 
-  video.addEventListener('play', () => {
-    updatePlayPauseUI();
-    showUI();
-    broadcastState();
-  });
-  video.addEventListener('pause', () => {
-    updatePlayPauseUI();
-    playerContainer.classList.remove('ui-hidden');
-    clearTimeout(uiTimer);
-    broadcastState();
-  });
-  video.addEventListener('playing', () => {
-    overlay.classList.add('hidden');
-    updatePlayPauseUI();
-    showUI();
-  });
-  video.addEventListener('waiting', () => {
-    overlayText.textContent = 'Буферизация...';
-    overlay.classList.remove('hidden');
-    updatePlayPauseUI();
-  });
+  video.addEventListener('play', () => { updatePlayPauseUI(); showUI(); broadcastState(); });
+  video.addEventListener('pause', () => { updatePlayPauseUI(); playerContainer.classList.remove('ui-hidden'); clearTimeout(uiTimer); broadcastState(); });
+  video.addEventListener('playing', () => { overlay.classList.add('hidden'); updatePlayPauseUI(); showUI(); });
+  video.addEventListener('waiting', () => { overlayText.textContent = 'Буферизация...'; overlay.classList.remove('hidden'); updatePlayPauseUI(); });
   video.addEventListener('timeupdate', updateLiveUI);
-  video.addEventListener('volumechange', () => {
-    updateVolumeUI();
-    broadcastState();
-  });
-  video.addEventListener('error', () => {
-    if (hls) return;
-    overlayText.textContent = 'Ошибка воспроизведения.';
-    overlay.classList.remove('hidden');
-    updatePlayPauseUI();
-  });
+  video.addEventListener('volumechange', () => { updateVolumeUI(); broadcastState(); });
+  video.addEventListener('error', () => { if (hls) return; overlayText.textContent = 'Ошибка воспроизведения.'; overlay.classList.remove('hidden'); updatePlayPauseUI(); });
 
   playerContainer.addEventListener('mousemove', () => showUI());
-  playerContainer.addEventListener('mouseleave', () => {
-    if (!video.paused) playerContainer.classList.add('ui-hidden');
-  });
+  playerContainer.addEventListener('mouseleave', () => { if (!video.paused) playerContainer.classList.add('ui-hidden'); });
   playerContainer.addEventListener('touchstart', () => showUI(true), { passive: true });
 
   window.addEventListener('keydown', (e) => {
     const tag = (document.activeElement && document.activeElement.tagName || '').toUpperCase();
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      togglePlay();
-    } else if (e.code === 'KeyM') {
-      video.muted = !video.muted;
-    } else if (e.code === 'KeyF') {
-      toggleFullscreen();
-    } else if (e.code === 'ArrowUp') {
-      e.preventDefault();
-      video.volume = Math.min(1, video.volume + 0.05);
-      video.muted = false;
-    } else if (e.code === 'ArrowDown') {
-      e.preventDefault();
-      video.volume = Math.max(0, video.volume - 0.05);
-    }
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'KeyM') { video.muted = !video.muted; }
+    else if (e.code === 'KeyF') { toggleFullscreen(); }
+    else if (e.code === 'ArrowUp') { e.preventDefault(); video.volume = Math.min(1, video.volume + 0.05); video.muted = false; }
+    else if (e.code === 'ArrowDown') { e.preventDefault(); video.volume = Math.max(0, video.volume - 0.05); }
   });
 }
 
@@ -516,72 +242,41 @@ function showUI(force = false) {
   playerContainer.classList.remove('ui-hidden');
   clearTimeout(uiTimer);
   if (video.paused || force) return;
-  uiTimer = setTimeout(() => {
-    if (!video.paused) playerContainer.classList.add('ui-hidden');
-  }, 3000);
+  uiTimer = setTimeout(() => { if (!video.paused) playerContainer.classList.add('ui-hidden'); }, 3000);
 }
 
-function togglePlay() {
-  if (video.paused || video.ended) {
-    video.play().catch(() => {});
-  } else {
-    video.pause();
-  }
-}
+function togglePlay() { video.paused || video.ended ? video.play().catch(() => {}) : video.pause(); }
 
 function toggleFullscreen() {
   const el = playerContainer;
   if (!document.fullscreenElement) {
-    if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {});
-    } else if (typeof video.webkitEnterFullscreen === 'function') {
-      try { video.webkitEnterFullscreen(); } catch (e) {}
-    } else if (el.webkitRequestFullscreen) {
-      el.webkitRequestFullscreen();
-    }
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    else if (typeof video.webkitEnterFullscreen === 'function') try { video.webkitEnterFullscreen(); } catch (e) {}
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
   } else {
-    if (document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    } else if (document.webkitExitFullscreen) {
-      document.webkitExitFullscreen();
-    }
+    if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
   }
 }
 
 async function togglePiP() {
   if (!document.pictureInPictureEnabled) return;
   try {
-    if (document.pictureInPictureElement) {
-      await document.exitPictureInPicture();
-    } else {
-      await video.requestPictureInPicture();
-    }
-  } catch (e) {
-    console.warn('PiP error:', e);
-  }
+    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+    else await video.requestPictureInPicture();
+  } catch (e) { console.warn('PiP error:', e); }
 }
 
 function updatePlayPauseUI() {
   const paused = video.paused || video.ended;
   playPauseBtn.innerHTML = paused ? SVG_ICONS.play : SVG_ICONS.pause;
-  const overlayHidden = overlay.classList.contains('hidden');
-  centerPlayBtn.classList.toggle('hidden', !(paused && overlayHidden));
+  centerPlayBtn.classList.toggle('hidden', !(paused && overlay.classList.contains('hidden')));
 }
 
 function updateVolumeUI() {
   const muted = video.muted || video.volume === 0;
   muteBtn.innerHTML = muted ? SVG_ICONS.volumeOff : SVG_ICONS.volumeOn;
   volumeSlider.value = muted ? 0 : video.volume;
-}
-
-function getLiveEdge() {
-  try {
-    if (video.seekable && video.seekable.length > 0) {
-      return video.seekable.end(video.seekable.length - 1);
-    }
-  } catch (e) {}
-  if (hls && typeof hls.liveSyncPosition === 'number') return hls.liveSyncPosition;
-  return video.duration || 0;
 }
 
 function isLiveStream() {
@@ -591,118 +286,77 @@ function isLiveStream() {
 
 function formatTime(sec) {
   if (!isFinite(sec) || sec < 0) return '0:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   return m + ':' + (s < 10 ? '0' : '') + s;
 }
 
 function updateLiveUI() {
   const live = isLiveStream();
   liveBadge.classList.toggle('hidden', !live);
-
-  let text;
-  if (!live) {
-    text = formatTime(video.currentTime) + ' / ' + formatTime(video.duration);
-  } else {
-    text = 'LIVE';
-  }
-  if (text !== lastLiveText) {
-    timeLabel.textContent = text;
-    lastLiveText = text;
-  }
-
+  const text = !live ? formatTime(video.currentTime) + ' / ' + formatTime(video.duration) : 'LIVE';
+  if (text !== lastLiveText) { timeLabel.textContent = text; lastLiveText = text; }
+  
   let showGoLive = false;
   if (live) {
-    const edge = getLiveEdge();
+    const edge = (video.seekable && video.seekable.length > 0) ? video.seekable.end(video.seekable.length - 1) : (hls ? hls.liveSyncPosition : video.duration);
     showGoLive = edge > 0 && video.currentTime < edge - 10;
   }
-  if (showGoLive !== lastGoLiveVisible) {
-    goLiveBtn.classList.toggle('hidden', !showGoLive);
-    lastGoLiveVisible = showGoLive;
-  }
+  if (showGoLive !== lastGoLiveVisible) { goLiveBtn.classList.toggle('hidden', !showGoLive); lastGoLiveVisible = showGoLive; }
 }
 
 function populateQuality(hlsInstance) {
   qualitySelect.innerHTML = '';
-  if (!hlsInstance.levels || hlsInstance.levels.length <= 1) {
-    qualitySelect.classList.add('hidden');
-    return;
-  }
+  if (!hlsInstance.levels || hlsInstance.levels.length <= 1) { qualitySelect.classList.add('hidden'); return; }
   qualitySelect.add(new Option('Авто', -1));
   hlsInstance.levels.forEach((lvl, i) => {
-    const label = lvl.height ? lvl.height + 'p' : (Math.round(lvl.bitrate / 1000) + ' кбит/с');
-    qualitySelect.add(new Option(label, i));
+    qualitySelect.add(new Option(lvl.height ? lvl.height + 'p' : (Math.round(lvl.bitrate / 1000) + ' кбит/с'), i));
   });
   qualitySelect.value = hlsInstance.currentLevel >= 0 ? String(hlsInstance.currentLevel) : '-1';
   qualitySelect.classList.remove('hidden');
 }
 
 function destroyHls() {
-  if (hls) {
-    try { hls.destroy(); } catch (e) {}
-    hls = null;
-  }
+  if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
   video.removeAttribute('src');
   video.load();
 }
 
 function renderFavorites() {
-  if (favorites.length === 0) {
-    favoritesBlock.classList.add('hidden');
-    favoritesList.innerHTML = '';
-    return;
-  }
+  if (favorites.length === 0) { favoritesBlock.classList.add('hidden'); favoritesList.innerHTML = ''; return; }
   favoritesBlock.classList.remove('hidden');
   favCount.textContent = '(' + favorites.length + ')';
   favoritesList.innerHTML = '';
   const fragment = document.createDocumentFragment();
-
   favorites.forEach(fav => {
     const item = document.createElement('div');
     item.className = 'fav-item' + (currentChannel && currentChannel.url === fav.url ? ' active' : '');
     item.dataset.url = fav.url;
-
     const nameSpan = document.createElement('span');
     nameSpan.className = 'fav-item-name';
     nameSpan.textContent = fav.name || 'Канал';
-    nameSpan.title = fav.name || '';
-
     const delBtn = document.createElement('button');
     delBtn.className = 'fav-del-btn';
-    delBtn.title = 'Убрать из избранного';
     delBtn.textContent = '★';
-    delBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      removeFavorite(fav.url);
-    });
-
+    delBtn.addEventListener('click', (e) => { e.stopPropagation(); removeFavorite(fav.url); });
     item.appendChild(nameSpan);
     item.appendChild(delBtn);
     item.addEventListener('click', () => playChannelObject(fav));
     fragment.appendChild(item);
   });
-
   favoritesList.appendChild(fragment);
 }
 
 function updatePlayerFavoriteBtn() {
-  if (!currentChannel) {
-    playerFavBtn.textContent = '☆';
-    playerFavBtn.classList.remove('active');
-    playerFavBtn.title = 'В избранное';
-    return;
-  }
+  if (!currentChannel) { playerFavBtn.textContent = '☆'; playerFavBtn.classList.remove('active'); return; }
   const fav = isFavorite(currentChannel.url);
   playerFavBtn.textContent = fav ? '★' : '☆';
   playerFavBtn.classList.toggle('active', fav);
-  playerFavBtn.title = fav ? 'Убрать из избранного' : 'В избранное';
 }
 
 function toggleFavorite(ch) {
   if (!ch || !ch.url) return;
-  if (isFavorite(ch.url)) {
-    removeFavorite(ch.url);
-  } else {
+  if (isFavorite(ch.url)) removeFavorite(ch.url);
+  else {
     favorites.push({ name: ch.name || 'Канал', url: ch.url });
     saveFavorites();
     renderFavorites();
@@ -722,43 +376,26 @@ function removeFavorite(url) {
 }
 
 function updateChannelFavButtons() {
-  const nodes = channelListEl.querySelectorAll('.channel-item');
-  for (let i = 0; i < nodes.length; i++) {
-    const el = nodes[i];
+  channelListEl.querySelectorAll('.channel-item').forEach(el => {
     const url = el.dataset.url;
-    if (!url) continue;
+    if (!url) return;
     const fav = isFavorite(url);
     const btn = el.querySelector('.fav-btn');
-    if (!btn) continue;
-    btn.textContent = fav ? '★' : '☆';
-    btn.title = fav ? 'Убрать из избранного' : 'В избранное';
-    btn.classList.toggle('active', fav);
-  }
+    if (btn) { btn.textContent = fav ? '★' : '☆'; btn.classList.toggle('active', fav); }
+  });
 }
 
 function updateActiveChannelClasses() {
-  const nodes = channelListEl.querySelectorAll('.channel-item');
-  for (let i = 0; i < nodes.length; i++) {
-    const el = nodes[i];
-    el.classList.toggle('active', !!currentChannel && el.dataset.url === currentChannel.url);
-  }
-  const favNodes = favoritesList.querySelectorAll('.fav-item');
-  for (let i = 0; i < favNodes.length; i++) {
-    const el = favNodes[i];
-    el.classList.toggle('active', !!currentChannel && el.dataset.url === currentChannel.url);
-  }
+  channelListEl.querySelectorAll('.channel-item').forEach(el => el.classList.toggle('active', !!currentChannel && el.dataset.url === currentChannel.url));
+  favoritesList.querySelectorAll('.fav-item').forEach(el => el.classList.toggle('active', !!currentChannel && el.dataset.url === currentChannel.url));
 }
 
 function renderChannelList(filter = '') {
   const q = filter.trim().toLowerCase();
   const filtered = [];
   for (let i = 0; i < channels.length; i++) {
-    const ch = channels[i];
-    if (!q || ch.name.toLowerCase().includes(q)) {
-      filtered.push({ ch, idx: i });
-    }
+    if (!q || channels[i].name.toLowerCase().includes(q)) filtered.push({ ch: channels[i], idx: i });
   }
-
   channelListEl.innerHTML = '';
   if (filtered.length === 0) {
     const empty = document.createElement('div');
@@ -767,42 +404,30 @@ function renderChannelList(filter = '') {
     channelListEl.appendChild(empty);
     return;
   }
-
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < filtered.length; i++) {
     const { ch, idx } = filtered[i];
     const fav = isFavorite(ch.url);
-
     const div = document.createElement('div');
     div.className = 'channel-item' + (currentChannel && ch.url === currentChannel.url ? ' active' : '');
     div.dataset.url = ch.url;
-
     const nameSpan = document.createElement('span');
     nameSpan.className = 'channel-name';
     nameSpan.textContent = ch.name;
-    nameSpan.title = ch.name;
-
     const favBtn = document.createElement('button');
     favBtn.className = 'fav-btn' + (fav ? ' active' : '');
-    favBtn.title = fav ? 'Убрать из избранного' : 'В избранное';
     favBtn.textContent = fav ? '★' : '☆';
-    favBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleFavorite(ch);
-    });
-
+    favBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(ch); });
     div.appendChild(nameSpan);
     div.appendChild(favBtn);
     div.addEventListener('click', () => playChannel(idx));
     fragment.appendChild(div);
   }
-
   channelListEl.appendChild(fragment);
 }
 
 function startPlayback(ch) {
   const token = ++playbackToken;
-
   nowPlayingEl.textContent = ch.name;
   playerChannelName.textContent = ch.name;
   overlayText.textContent = 'Загрузка: ' + ch.name;
@@ -815,7 +440,6 @@ function startPlayback(ch) {
   clearTimeout(uiTimer);
   lastLiveText = null;
   lastGoLiveVisible = null;
-
   destroyHls();
 
   const showError = (msg) => {
@@ -827,94 +451,50 @@ function startPlayback(ch) {
 
   const attemptPlay = () => {
     if (token !== playbackToken) return;
-    video.play().then(() => {
-      if (token !== playbackToken) return;
-      overlay.classList.add('hidden');
-      updatePlayPauseUI();
-    }).catch(() => {
-      if (token !== playbackToken) return;
-      overlay.classList.add('hidden');
-      updatePlayPauseUI();
+    video.play().then(() => { if (token === playbackToken) { overlay.classList.add('hidden'); updatePlayPauseUI(); } }).catch(() => {
+      if (token === playbackToken) { overlay.classList.add('hidden'); updatePlayPauseUI(); }
     });
   };
 
-  const nativeHls = video.canPlayType('application/vnd.apple.mpegurl');
-
-  if (nativeHls) {
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = ch.url;
-    video.addEventListener('loadedmetadata', () => {
-      if (token !== playbackToken) return;
-      attemptPlay();
-    }, { once: true });
-    video.addEventListener('error', () => {
-      showError('Поток недоступен. Попробуйте другой канал.');
-    }, { once: true });
+    video.addEventListener('loadedmetadata', () => { if (token === playbackToken) attemptPlay(); }, { once: true });
+    video.addEventListener('error', () => { if (token === playbackToken) showError('Поток недоступен.'); }, { once: true });
     return;
   }
 
   ensureHls().then((HlsLib) => {
-    if (token !== playbackToken) return;
-    if (!HlsLib || !HlsLib.isSupported()) {
-      showError('Ваш браузер не поддерживает HLS.');
+    if (token !== playbackToken || !HlsLib || !HlsLib.isSupported()) {
+      if (!HlsLib) showError('Ваш браузер не поддерживает HLS.');
       return;
     }
-
-    hls = new HlsLib({
-      enableWorker: true,
-      lowLatencyMode: false,
-      backBufferLength: 60,
-      capLevelToPlayerSize: true,
-    });
+    hls = new HlsLib({ enableWorker: true, lowLatencyMode: false, backBufferLength: 60, capLevelToPlayerSize: true });
     hls.loadSource(ch.url);
     hls.attachMedia(video);
-
-    hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
-      if (token !== playbackToken) return;
-      populateQuality(hls);
-      attemptPlay();
-    });
-
+    hls.on(HlsLib.Events.MANIFEST_PARSED, () => { if (token === playbackToken) { populateQuality(hls); attemptPlay(); } });
     hls.on(HlsLib.Events.ERROR, (event, data) => {
-      if (token !== playbackToken) return;
-      if (!data.fatal) return;
-      if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) {
-        showError('Поток недоступен. Попробуйте другой канал или загрузите другой плейлист.');
-      } else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
-        try { hls.recoverMediaError(); } catch (e) { showError('Ошибка воспроизведения.'); }
-      } else {
-        showError('Не удалось воспроизвести поток.');
-      }
+      if (token !== playbackToken || !data.fatal) return;
+      if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR) showError('Поток недоступен.');
+      else if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch (e) { showError('Ошибка воспроизведения.'); } }
+      else showError('Не удалось воспроизвести поток.');
     });
-  }).catch(() => {
-    showError('Не удалось загрузить модуль воспроизведения. Проверьте интернет.');
-  });
+  }).catch(() => { showError('Не удалось загрузить модуль воспроизведения.'); });
 }
 
 function playChannel(index) {
   if (index < 0 || index >= channels.length) return;
   currentIndex = index;
-  currentChannel = {
-    name: channels[index].name,
-    url: channels[index].url,
-    tvgId: channels[index].tvgId,
-  };
+  currentChannel = { name: channels[index].name, url: channels[index].url, tvgId: channels[index].tvgId };
   startPlayback(currentChannel);
   updateActiveChannelClasses();
   updatePlayerFavoriteBtn();
-  updateEPG();
   broadcastState();
 }
 
 function playChannelObject(ch) {
   if (!ch || !ch.url) return;
   const idx = channels.findIndex(c => c.url === ch.url);
-  currentIndex = idx;
-  currentChannel = { name: ch.name || 'Канал', url: ch.url, tvgId: ch.tvgId || null };
-  startPlayback(currentChannel);
-  updateActiveChannelClasses();
-  updatePlayerFavoriteBtn();
-  updateEPG();
-  broadcastState();
+  if (idx !== -1) { currentIndex = idx; currentChannel = { name: ch.name || 'Канал', url: ch.url, tvgId: ch.tvgId || null }; startPlayback(currentChannel); updateActiveChannelClasses(); updatePlayerFavoriteBtn(); broadcastState(); }
 }
 
 function showPlayer() {
@@ -924,10 +504,7 @@ function showPlayer() {
   updatePlaylistMeta();
   renderChannelList(searchInput.value);
   updatePlayerFavoriteBtn();
-  if (channels.length > 0) {
-    playChannel(0);
-  }
-  startEpgTimers();
+  if (channels.length > 0) playChannel(0);
 }
 
 function showLoader() {
@@ -940,8 +517,6 @@ function showLoader() {
   playlistMeta.textContent = '';
   nowPlayingEl.textContent = '—';
   playerChannelName.textContent = '—';
-  epgTitle.textContent = '—';
-  epgTime.textContent = '';
   overlayText.textContent = 'Загрузка...';
   overlay.classList.remove('hidden');
   centerPlayBtn.classList.add('hidden');
@@ -955,35 +530,18 @@ function showLoader() {
 }
 
 function updatePlaylistMeta() {
-  if (channels.length === 0) {
-    playlistMeta.textContent = '';
-    return;
-  }
-  playlistMeta.textContent = `Каналов: ${channels.length}`;
+  playlistMeta.textContent = channels.length === 0 ? '' : `Каналов: ${channels.length}`;
 }
 
 function loadPlaylistText(text, sourceLabel, saveToStorage = true) {
   const parsed = parseM3U(text);
-  if (parsed.length === 0) {
-    setStatus('Не удалось найти каналы в плейлисте. Проверьте формат файла.', 'error');
-    return false;
-  }
-
+  if (parsed.length === 0) { setStatus('Не удалось найти каналы в плейлисте.', 'error'); return false; }
   channels = parsed;
   currentIndex = -1;
   currentChannel = null;
-
   if (saveToStorage) {
-    try {
-      localStorage.setItem(LS_PLAYLIST, JSON.stringify({
-        text,
-        source: sourceLabel,
-      }));
-    } catch (e) {
-      console.warn('Не удалось сохранить плейлист в localStorage:', e);
-    }
+    try { localStorage.setItem(LS_PLAYLIST, JSON.stringify({ text, source: sourceLabel })); } catch (e) {}
   }
-
   setStatus(`Загружено каналов: ${channels.length}`, 'success');
   showPlayer();
   return true;
@@ -1002,12 +560,8 @@ async function checkMainPlaylist() {
   try {
     const text = await fetchMainPlaylist();
     const count = (text.match(/#EXTINF/g) || []).length;
-    if (count > 0) {
-      mainPlaylistCount.textContent = `(${count} каналов)`;
-    }
-  } catch (e) {
-    console.warn('Не удалось получить количество каналов основного плейлиста:', e);
-  }
+    if (count > 0) mainPlaylistCount.textContent = `(${count} каналов)`;
+  } catch (e) { console.warn('Не удалось получить основной плейлист:', e); }
 }
 
 loadMainPlaylistBtn.addEventListener('click', async () => {
@@ -1017,12 +571,9 @@ loadMainPlaylistBtn.addEventListener('click', async () => {
     const text = await fetchMainPlaylist();
     loadPlaylistText(text, 'main', true);
   } catch (e) {
-    console.error(e);
     mainPlaylistCache = null;
-    setStatus('Не удалось загрузить основной плейлист. Проверьте интернет или попробуйте загрузить файл.', 'error');
-  } finally {
-    loadMainPlaylistBtn.disabled = false;
-  }
+    setStatus('Не удалось загрузить основной плейлист.', 'error');
+  } finally { loadMainPlaylistBtn.disabled = false; }
 });
 
 playlistFileInput.addEventListener('change', async (e) => {
@@ -1032,46 +583,29 @@ playlistFileInput.addEventListener('change', async (e) => {
   try {
     const text = await file.text();
     loadPlaylistText(text, 'file:' + file.name, true);
-  } catch (err) {
-    console.error(err);
-    setStatus('Не удалось прочитать файл.', 'error');
-  }
+  } catch (err) { setStatus('Не удалось прочитать файл.', 'error'); }
   playlistFileInput.value = '';
 });
 
 loadUrlBtn.addEventListener('click', async () => {
   const url = playlistUrlInput.value.trim();
-  if (!url) {
-    setStatus('Введите ссылку на плейлист.', 'error');
+  if (!url || !/^https?:\/\//i.test(url)) {
+    setStatus('Введите корректную ссылку (http:// или https://)', 'error');
     return;
   }
-  if (!/^https?:\/\//i.test(url)) {
-    setStatus('Ссылка должна начинаться с http:// или https://', 'error');
-    return;
-  }
-
   loadUrlBtn.disabled = true;
   setStatus('Загружаю плейлист по ссылке...');
   try {
     const res = await fetch(url, { mode: 'cors' });
-    if (!res.ok) {
-      throw new Error('HTTP ' + res.status);
-    }
-    const text = await res.text();
-    loadPlaylistText(text, 'url:' + url, true);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    loadPlaylistText(await res.text(), 'url:' + url, true);
   } catch (err) {
-    console.error(err);
-    setStatus(
-      'Не удалось загрузить по ссылке. Возможные причины: сайт блокирует запросы (CORS), ссылка недоступна или формат не подходит. Скачайте файл и загрузите его вручную.',
-      'error'
-    );
-  } finally {
-    loadUrlBtn.disabled = false;
-  }
+    setStatus('Не удалось загрузить по ссылке (возможно, блокировка CORS). Скачайте файл и загрузите вручную.', 'error');
+  } finally { loadUrlBtn.disabled = false; }
 });
 
 changePlaylistBtn.addEventListener('click', () => {
-  if (confirm('Сменить плейлист? Текущий список каналов будет убран. Избранное сохранится.')) {
+  if (confirm('Сменить плейлист? Текущий список будет убран. Избранное сохранится.')) {
     localStorage.removeItem(LS_PLAYLIST);
     showLoader();
   }
@@ -1083,21 +617,12 @@ searchInput.addEventListener('input', () => {
   searchTimer = setTimeout(() => renderChannelList(searchInput.value), 120);
 });
 
-prevBtn.addEventListener('click', () => {
-  if (channels.length === 0) return;
-  let idx;
-  if (currentIndex <= 0) idx = channels.length - 1;
-  else idx = currentIndex - 1;
-  playChannel(idx);
-});
+prevBtn.addEventListener('click', () => { if (channels.length === 0) return; playChannel(currentIndex <= 0 ? channels.length - 1 : currentIndex - 1); });
+nextBtn.addEventListener('click', () => { if (channels.length === 0) return; playChannel(currentIndex < 0 || currentIndex >= channels.length - 1 ? 0 : currentIndex + 1); });
 
-nextBtn.addEventListener('click', () => {
-  if (channels.length === 0) return;
-  let idx;
-  if (currentIndex < 0 || currentIndex >= channels.length - 1) idx = 0;
-  else idx = currentIndex + 1;
-  playChannel(idx);
-});
+// ═══════════════════════════════════════════════════════════
+// ── ПУЛЬТ УПРАВЛЕНИЯ (MQTT через HiveMQ) ──
+// ═══════════════════════════════════════════════════════════
 
 function generateRemoteCode() {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -1110,30 +635,25 @@ function getRemoteBaseUrl() {
 }
 
 function connectMqtt(code) {
-  if (mqttClient) {
-    try { mqttClient.end(true); } catch (e) {}
-    mqttClient = null;
-  }
+  if (mqttClient) { try { mqttClient.end(true); } catch (e) {} mqttClient = null; }
 
   remoteCode = code;
-  topicToTv = MQTT_TOPIC_PREFIX + '/' + code + '/to-tv';
-  topicToRemote = MQTT_TOPIC_PREFIX + '/' + code + '/to-remote';
+  topicCmd = 'kizamia/tv/' + code + '/cmd';
+  topicState = 'kizamia/tv/' + code + '/state';
 
   const clientId = 'tv-' + code + '-' + Math.random().toString(16).substring(2, 8);
 
   mqttClient = mqtt.connect(MQTT_BROKER, {
     clientId: clientId,
     clean: true,
-    reconnectPeriod: 2000,
+    keepalive: 30,
+    reconnectPeriod: 3000,
     connectTimeout: 10000
   });
 
   mqttClient.on('connect', () => {
-    mqttClient.subscribe(topicToTv, { qos: 1 }, (err) => {
-      if (err) {
-        console.error('Subscribe error:', err);
-        return;
-      }
+    mqttClient.subscribe(topicCmd, { qos: 1 }, (err) => {
+      if (err) { console.error('Subscribe error:', err); return; }
       remoteConnected = true;
       updateRemoteUIConnected();
       broadcastState();
@@ -1141,18 +661,16 @@ function connectMqtt(code) {
   });
 
   mqttClient.on('message', (topic, message) => {
-    if (topic !== topicToTv) return;
+    if (topic !== topicCmd) return;
     try {
       const data = JSON.parse(message.toString());
       handleRemoteCommand(data);
-    } catch (e) {
-      console.warn('Parse message error:', e);
-    }
+    } catch (e) { console.warn('Parse message error:', e); }
   });
 
   mqttClient.on('error', (err) => {
     console.error('MQTT error:', err);
-    updateRemoteUIError('Ошибка соединения с сервером');
+    updateRemoteUIError('Ошибка соединения с брокером');
   });
 
   mqttClient.on('offline', () => {
@@ -1161,19 +679,17 @@ function connectMqtt(code) {
   });
 
   mqttClient.on('reconnect', () => {
-    updateRemoteUIReconnecting();
+    const el = remoteStatus.querySelector('.remote-connected-count');
+    if (el) el.textContent = '🔄 Переподключение...';
   });
 }
 
 function disconnectMqtt() {
-  if (mqttClient) {
-    try { mqttClient.end(true); } catch (e) {}
-    mqttClient = null;
-  }
+  if (mqttClient) { try { mqttClient.end(true); } catch (e) {} mqttClient = null; }
   remoteConnected = false;
   remoteCode = '';
-  topicToTv = '';
-  topicToRemote = '';
+  topicCmd = '';
+  topicState = '';
   localStorage.removeItem(LS_REMOTE_CODE);
   remoteToggleBtn.textContent = '📱 Подключить пульт';
   remoteStatus.classList.add('hidden');
@@ -1182,8 +698,7 @@ function disconnectMqtt() {
 function updateRemoteUIConnected() {
   remoteToggleBtn.textContent = '✕ Отключить пульт';
   const remoteUrl = getRemoteBaseUrl() + '?code=' + remoteCode;
-  remoteStatus.classList.remove('hidden');
-  remoteStatus.classList.remove('error');
+  remoteStatus.classList.remove('hidden', 'error');
   remoteStatus.classList.add('active');
   remoteStatus.innerHTML = `
     <div class="remote-code-display">
@@ -1196,7 +711,6 @@ function updateRemoteUIConnected() {
       <div class="remote-connected-count">✓ Ожидание пульта...</div>
     </div>
   `;
-
   document.getElementById('copyRemoteLink').addEventListener('click', () => {
     navigator.clipboard.writeText(remoteUrl).then(() => {
       const btn = document.getElementById('copyRemoteLink');
@@ -1212,34 +726,21 @@ function updateRemoteUIError(msg) {
   if (el) el.textContent = '⚠ ' + msg;
 }
 
-function updateRemoteUIReconnecting() {
-  const el = remoteStatus.querySelector('.remote-connected-count');
-  if (el) el.textContent = '🔄 Переподключение...';
-}
-
 function updateRemoteUIRemoteConnected() {
   const el = remoteStatus.querySelector('.remote-connected-count');
-  if (el) {
-    el.textContent = '✓ Пульт подключен!';
-    el.style.color = '#2e7d32';
-  }
+  if (el) { el.textContent = '✓ Пульт подключен!'; el.style.color = '#2e7d32'; }
 }
 
 function initRemoteControl() {
   remoteToggleBtn.addEventListener('click', () => {
-    if (mqttClient && remoteConnected) {
-      disconnectMqtt();
-      return;
-    }
+    if (mqttClient && remoteConnected) { disconnectMqtt(); return; }
     const code = generateRemoteCode();
     localStorage.setItem(LS_REMOTE_CODE, code);
     connectMqtt(code);
   });
 
   const savedCode = localStorage.getItem(LS_REMOTE_CODE);
-  if (savedCode) {
-    connectMqtt(savedCode);
-  }
+  if (savedCode) connectMqtt(savedCode);
 }
 
 function handleRemoteCommand(cmd) {
@@ -1252,88 +753,48 @@ function handleRemoteCommand(cmd) {
   }
 
   switch (cmd.action) {
-    case 'play_pause':
-      togglePlay();
-      break;
+    case 'play_pause': togglePlay(); break;
     case 'volume_set':
-      if (typeof cmd.value === 'number') {
-        video.volume = Math.max(0, Math.min(1, cmd.value));
-        video.muted = video.volume === 0;
-      }
+      if (typeof cmd.value === 'number') { video.volume = Math.max(0, Math.min(1, cmd.value)); video.muted = video.volume === 0; }
       break;
-    case 'volume_up':
-      video.volume = Math.min(1, video.volume + 0.05);
-      video.muted = false;
-      break;
-    case 'volume_down':
-      video.volume = Math.max(0, video.volume - 0.05);
-      break;
-    case 'mute':
-      video.muted = !video.muted;
-      break;
-    case 'channel_next':
-      if (channels.length === 0) return;
-      playChannel(currentIndex >= channels.length - 1 ? 0 : currentIndex + 1);
-      break;
-    case 'channel_prev':
-      if (channels.length === 0) return;
-      playChannel(currentIndex <= 0 ? channels.length - 1 : currentIndex - 1);
-      break;
+    case 'volume_up': video.volume = Math.min(1, video.volume + 0.05); video.muted = false; break;
+    case 'volume_down': video.volume = Math.max(0, video.volume - 0.05); break;
+    case 'mute': video.muted = !video.muted; break;
+    case 'channel_next': if (channels.length === 0) return; playChannel(currentIndex >= channels.length - 1 ? 0 : currentIndex + 1); break;
+    case 'channel_prev': if (channels.length === 0) return; playChannel(currentIndex <= 0 ? channels.length - 1 : currentIndex - 1); break;
     case 'channel_by_url':
       if (cmd.url) {
         const idx = channels.findIndex(c => c.url === cmd.url);
         if (idx !== -1) playChannel(idx);
       }
       break;
-    case 'fullscreen':
-      toggleFullscreen();
-      break;
-    case 'pip':
-      togglePiP();
-      break;
+    case 'fullscreen': toggleFullscreen(); break;
+    case 'pip': togglePiP(); break;
     case 'search':
       searchInput.value = cmd.query || '';
       renderChannelList(cmd.query || '');
       break;
-    case 'get_state':
-      broadcastState();
-      break;
-    case 'toggle_favorite':
-      if (currentChannel) toggleFavorite(currentChannel);
-      break;
+    case 'get_state': broadcastState(); break;
+    case 'toggle_favorite': if (currentChannel) toggleFavorite(currentChannel); break;
   }
 }
 
 function broadcastState() {
-  if (!mqttClient || !remoteConnected || !topicToRemote) return;
-
+  if (!mqttClient || !remoteConnected || !topicState) return;
   const state = {
     action: 'state_update',
     playing: !video.paused,
     volume: video.volume,
     muted: video.muted,
-    currentChannel: currentChannel ? {
-      name: currentChannel.name,
-      url: currentChannel.url,
-      index: currentIndex
-    } : null,
+    currentChannel: currentChannel ? { name: currentChannel.name, url: currentChannel.url, index: currentIndex } : null,
     channelCount: channels.length,
-    channels: channels.map((c, i) => ({
-      name: c.name,
-      url: c.url,
-      index: i,
-      isFavorite: isFavorite(c.url)
-    })),
+    channels: channels.map((c, i) => ({ name: c.name, url: c.url, index: i, isFavorite: isFavorite(c.url) })),
     favorites: favorites.map(f => ({ name: f.name, url: f.url }))
   };
-
-  try {
-    mqttClient.publish(topicToRemote, JSON.stringify(state), { qos: 0 });
-  } catch (e) {
-    console.warn('Failed to publish state:', e);
-  }
+  try { mqttClient.publish(topicState, JSON.stringify(state), { qos: 0 }); } catch (e) { console.warn('Failed to publish state:', e); }
 }
 
+// ── Старт ──
 favorites = loadFavorites();
 initPlayerUI();
 initRemoteControl();
@@ -1347,11 +808,6 @@ checkMainPlaylist();
     const data = JSON.parse(raw);
     if (!data || !data.text) return;
     const parsed = parseM3U(data.text);
-    if (parsed.length > 0) {
-      channels = parsed;
-      showPlayer();
-    }
-  } catch (e) {
-    console.warn('Не удалось восстановить сохранённый плейлист:', e);
-  }
+    if (parsed.length > 0) { channels = parsed; showPlayer(); }
+  } catch (e) { console.warn('Не удалось восстановить плейлист:', e); }
 })();
