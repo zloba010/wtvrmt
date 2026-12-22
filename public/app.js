@@ -29,7 +29,6 @@ const EPG_URLS = [
   'https://iptvx.one/EPG_LITE',
   'https://epg.pw/xmltv/epg_RU.xml'
 ];
-
 const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
 const MQTT_TOPIC_PREFIX = 'kizamia-tv-remote';
 
@@ -99,6 +98,8 @@ let epgLoaded = false;
 let epgLoading = false;
 let epgRetryTimer = null;
 let epgUpdateTimer = null;
+let epgRetryCount = 0;
+const MAX_EPG_RETRIES = 5;
 let mainPlaylistCache = null;
 let playbackToken = 0;
 
@@ -244,6 +245,25 @@ function hasAnyTvgId() {
   return false;
 }
 
+async function fetchWithCORSFallback(url) {
+  const proxies = [
+    'https://corsproxy.io/?' + encodeURIComponent(url),
+    'https://api.allorigins.win/raw?url=' + encodeURIComponent(url)
+  ];
+  
+  for (const proxyUrl of proxies) {
+    try {
+      const res = await fetch(proxyUrl);
+      if (!res.ok) continue;
+      return await res.text();
+    } catch (e) {
+      console.warn('Прокси не ответил:', proxyUrl);
+      continue;
+    }
+  }
+  throw new Error('Все CORS-прокси недоступны');
+}
+
 async function loadEPG() {
   if (epgLoaded || epgLoading) return;
   if (!hasAnyTvgId()) return;
@@ -252,17 +272,17 @@ async function loadEPG() {
   try {
     for (const url of EPG_URLS) {
       try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const text = await res.text();
+        const text = await fetchWithCORSFallback(url);
         const map = parseXMLTV(text);
         if (map.size === 0) continue;
+        
         epgData = map;
         epgLoaded = true;
         updateEPG();
+        console.log('✅ EPG успешно загружен через прокси:', url);
         return;
       } catch (e) {
-        console.warn('EPG load failed:', url, e);
+        console.warn('Не удалось загрузить EPG из:', url, e);
       }
     }
   } finally {
@@ -305,6 +325,7 @@ function updateEPG() {
 
 function startEpgTimers() {
   loadEPG();
+  
   if (!epgRetryTimer) {
     epgRetryTimer = setInterval(() => {
       if (epgLoaded) {
@@ -312,9 +333,19 @@ function startEpgTimers() {
         epgRetryTimer = null;
         return;
       }
+      
+      if (epgRetryCount >= MAX_EPG_RETRIES) {
+        console.warn('⚠️ Загрузка EPG остановлена после ' + MAX_EPG_RETRIES + ' попыток. Обновите страницу позже.');
+        clearInterval(epgRetryTimer);
+        epgRetryTimer = null;
+        return;
+      }
+      
+      epgRetryCount++;
       loadEPG();
     }, 15000);
   }
+  
   if (!epgUpdateTimer) {
     epgUpdateTimer = setInterval(updateEPG, 60000);
   }
