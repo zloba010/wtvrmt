@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>KizamiaWebTV</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+</head>
+<body data-theme="light">
+  <script>
+    (function () {
+      var t = localStorage.getItem('kizamiaWebTVTheme');
+      if (t === 'light' || t === 'dark' || t === 'glass') {
+        document.body.setAttribute('data-theme', t);
+      }
+    })();
+  </script>
+
+  <button class="theme-toggle" id="themeToggle" title="Сменить тему">☀️</button>
+
+  <div class="app">
+    <header class="tv-header">
+      <h1>Kizamia<span>WebTV</span></h1>
+      <p class="tagline">Прямые эфиры прямо в браузере</p>
+      <div class="remote-block" id="remoteBlock">
+        <button type="button" class="btn-secondary" id="remoteToggleBtn">📱 Подключить пульт</button>
+        <div class="remote-status hidden" id="remoteStatus"></div>
+      </div>
+    </header>
+
+    <!-- ЭКРАН 1: ЗАГРУЗКА ПЛЕЙЛИСТА -->
+    <section class="loader-screen" id="loaderScreen">
+      <div class="loader-card">
+        <h2>Загрузите плейлист каналов</h2>
+        <p class="loader-desc">
+          Поддерживаются файлы <b>.m3u</b>, <b>.m3u8</b> и <b>.txt</b> со списком потоков.
+          Плеер не хранит каналы сам — только вы решаете, что смотреть.
+        </p>
+
+        <div class="main-playlist-box" id="mainPlaylistBox">
+          <button type="button" class="btn-primary" id="loadMainPlaylistBtn">
+            📺 Основной плейлист <span id="mainPlaylistCount"></span>
+          </button>
+          <p class="hint-small">Публичный плейлист российских каналов от ngrch</p>
+        </div>
+
+        <div class="loader-tabs">
+          <button type="button" class="tab-btn active" data-tab="file">📁 Файл</button>
+          <button type="button" class="tab-btn" data-tab="url">🔗 Ссылка</button>
+        </div>
+
+        <div class="tab-panel" id="tabFile">
+          <label for="playlistFileInput" class="drop-hint">
+            <span class="drop-icon">📥</span>
+            <span>Нажмите, чтобы выбрать файл плейлиста</span>
+          </label>
+          <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt" hidden>
+        </div>
+
+        <div class="tab-panel hidden" id="tabUrl">
+          <input type="url" id="playlistUrlInput" placeholder="https://example.com/playlist.m3u" autocomplete="off">
+          <button type="button" class="btn-primary" id="loadUrlBtn">Загрузить по ссылке</button>
+          <p class="hint-small">
+            Если сайт-источник блокирует запросы (CORS), ссылка не сработает —
+            скачайте файл и загрузите его вручную слева.
+          </p>
+        </div>
+
+        <div class="loader-status" id="loaderStatus"></div>
+      </div>
+    </section>
+
+    <!-- ЭКРАН 2: ПЛЕЕР -->
+    <section class="player-screen hidden" id="playerScreen">
+      <div class="tv-layout">
+        <aside class="channel-sidebar">
+          <div class="sidebar-top">
+            <input type="text" id="searchInput" placeholder="Поиск канала..." autocomplete="off">
+            <div class="playlist-meta" id="playlistMeta"></div>
+          </div>
+
+          <div class="favorites-block hidden" id="favoritesBlock">
+            <div class="favorites-header">★ Избранное <span id="favCount"></span></div>
+            <div class="favorites-list" id="favoritesList"></div>
+          </div>
+
+          <div class="channel-list" id="channelList"></div>
+          <button type="button" class="btn-secondary btn-change" id="changePlaylistBtn">✕ Сменить плейлист</button>
+        </aside>
+
+        <main class="tv-main">
+          <div class="player-container" id="playerContainer">
+            <video id="videoPlayer" playsinline webkit-playsinline></video>
+
+            <div class="player-overlay" id="playerOverlay">
+              <span id="overlayText">Загрузка...</span>
+            </div>
+
+            <button class="player-center-btn hidden" id="centerPlayBtn" title="Воспроизвести"></button>
+
+            <div class="player-ui" id="playerUI">
+              <div class="player-top-bar">
+                <div class="player-title-wrap">
+                  <span class="player-channel-name" id="playerChannelName">—</span>
+                  <span class="player-live-badge" id="liveBadge"><span class="live-dot"></span>LIVE</span>
+                </div>
+                <button class="player-fav-btn" id="playerFavBtn" title="В избранное">☆</button>
+              </div>
+
+              <div class="player-controls">
+                <button id="playPauseBtn" title="Пуск / пауза"></button>
+                <div class="volume-wrap">
+                  <button id="muteBtn" title="Звук"></button>
+                  <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="1" title="Громкость">
+                </div>
+                <span class="time-label" id="timeLabel">LIVE</span>
+                <button id="goLiveBtn" class="btn-go-live hidden" title="Перейти к прямому эфиру">К эфиру</button>
+                <select id="qualitySelect" class="hidden" title="Качество"></select>
+                <div class="spacer"></div>
+                <button id="pipBtn" class="hidden" title="Картинка в картинке">PiP</button>
+                <button id="fullscreenBtn" title="Во весь экран"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="epg-now" id="epgNow">
+            <span class="epg-label">Сейчас в эфире:</span>
+            <span class="epg-title" id="epgTitle">—</span>
+            <span class="epg-time" id="epgTime"></span>
+          </div>
+
+          <div class="now-playing">
+            <span class="np-label">Канал:</span>
+            <span class="np-channel" id="nowPlayingName">—</span>
+          </div>
+
+          <div class="tv-controls">
+            <button class="btn-secondary" id="prevChannelBtn">← Назад</button>
+            <button class="btn-secondary" id="nextChannelBtn">Вперёд →</button>
+          </div>
+        </main>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <p>Плеер работает локально. Каналы — только из вашего плейлиста.</p>
+    <p class="credit">Проект написан <a href="https://github.com/zloba010" target="_blank" rel="noopener">kizamia</a></p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
