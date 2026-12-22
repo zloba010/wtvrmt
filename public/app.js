@@ -26,7 +26,7 @@ const SVG_ICONS = {
 
 const MAIN_PLAYLIST_URL = 'https://ngrch.github.io/iptv/ru.m3u';
 const HLS_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/hls.js@1';
-const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+const MQTT_BROKER = 'wss://mqtt.eclipseprojects.io:443/mqtt';
 
 const loaderScreen = document.getElementById('loaderScreen');
 const playerScreen = document.getElementById('playerScreen');
@@ -621,7 +621,7 @@ prevBtn.addEventListener('click', () => { if (channels.length === 0) return; pla
 nextBtn.addEventListener('click', () => { if (channels.length === 0) return; playChannel(currentIndex < 0 || currentIndex >= channels.length - 1 ? 0 : currentIndex + 1); });
 
 // ═══════════════════════════════════════════════════════════
-// ── ПУЛЬТ УПРАВЛЕНИЯ (MQTT через HiveMQ) ──
+// ── ПУЛЬТ УПРАВЛЕНИЯ (MQTT через Eclipse) ──
 // ═══════════════════════════════════════════════════════════
 
 function generateRemoteCode() {
@@ -643,17 +643,26 @@ function connectMqtt(code) {
 
   const clientId = 'tv-' + code + '-' + Math.random().toString(16).substring(2, 8);
 
+  console.log('[TV] Connecting to MQTT broker:', MQTT_BROKER);
+  console.log('[TV] Client ID:', clientId);
+  console.log('[TV] Subscribing to topic:', topicCmd);
+
   mqttClient = mqtt.connect(MQTT_BROKER, {
     clientId: clientId,
     clean: true,
-    keepalive: 30,
-    reconnectPeriod: 3000,
-    connectTimeout: 10000
+    keepalive: 60,
+    reconnectPeriod: 5000,
+    connectTimeout: 15000
   });
 
   mqttClient.on('connect', () => {
+    console.log('[TV] ✓ Connected to broker');
     mqttClient.subscribe(topicCmd, { qos: 1 }, (err) => {
-      if (err) { console.error('Subscribe error:', err); return; }
+      if (err) {
+        console.error('[TV] Subscribe error:', err);
+        return;
+      }
+      console.log('[TV] ✓ Subscribed to', topicCmd);
       remoteConnected = true;
       updateRemoteUIConnected();
       broadcastState();
@@ -661,24 +670,30 @@ function connectMqtt(code) {
   });
 
   mqttClient.on('message', (topic, message) => {
+    console.log('[TV] Received message on topic:', topic);
     if (topic !== topicCmd) return;
     try {
       const data = JSON.parse(message.toString());
+      console.log('[TV] Parsed command:', data);
       handleRemoteCommand(data);
-    } catch (e) { console.warn('Parse message error:', e); }
+    } catch (e) {
+      console.warn('[TV] Parse message error:', e);
+    }
   });
 
   mqttClient.on('error', (err) => {
-    console.error('MQTT error:', err);
+    console.error('[TV] MQTT error:', err);
     updateRemoteUIError('Ошибка соединения с брокером');
   });
 
   mqttClient.on('offline', () => {
+    console.warn('[TV] MQTT offline');
     remoteConnected = false;
     updateRemoteUIError('Соединение потеряно, переподключение...');
   });
 
   mqttClient.on('reconnect', () => {
+    console.log('[TV] MQTT reconnecting...');
     const el = remoteStatus.querySelector('.remote-connected-count');
     if (el) el.textContent = '🔄 Переподключение...';
   });
@@ -746,7 +761,10 @@ function initRemoteControl() {
 function handleRemoteCommand(cmd) {
   if (!cmd || !cmd.action) return;
 
+  console.log('[TV] Handling command:', cmd.action);
+
   if (cmd.action === 'hello') {
+    console.log('[TV] Received hello from remote, sending state');
     updateRemoteUIRemoteConnected();
     broadcastState();
     return;
@@ -791,6 +809,7 @@ function broadcastState() {
     channels: channels.map((c, i) => ({ name: c.name, url: c.url, index: i, isFavorite: isFavorite(c.url) })),
     favorites: favorites.map(f => ({ name: f.name, url: f.url }))
   };
+  console.log('[TV] Broadcasting state to', topicState);
   try { mqttClient.publish(topicState, JSON.stringify(state), { qos: 0 }); } catch (e) { console.warn('Failed to publish state:', e); }
 }
 
