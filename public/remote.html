@@ -190,7 +190,7 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const MQTT_BROKER = 'wss://mqtt.eclipseprojects.io:443/mqtt';
+    const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
     let mqttClient = null;
     let currentState = null;
     let channelFilter = 'all';
@@ -200,6 +200,7 @@
     let topicState = '';
     let isPaired = false;
     let pairingTimeout = null;
+    let isConnecting = false;
     
     const LS_TV_CODE = 'kizamiaRemoteTvCode';
 
@@ -273,6 +274,12 @@
     });
 
     function connectToTv(code) {
+      if (isConnecting) {
+        log('⚠ Подключение уже выполняется...', 'error');
+        return;
+      }
+      isConnecting = true;
+
       tvCode = code;
       localStorage.setItem(LS_TV_CODE, tvCode);
       topicCmd = 'kizamia/tv/' + code + '/cmd';
@@ -281,9 +288,19 @@
 
       const clientId = 'remote-' + code + '-' + Math.random().toString(16).substring(2, 8);
 
-      if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
+      if (mqttClient) {
+        log('🔄 Закрытие предыдущего соединения...');
+        mqttClient.end(true, {}, () => {
+          mqttClient = null;
+          setTimeout(() => startNewConnection(code, clientId), 300);
+        });
+      } else {
+        startNewConnection(code, clientId);
+      }
+    }
 
-      log('📡 Подключение к брокеру Eclipse...');
+    function startNewConnection(code, clientId) {
+      log('📡 Подключение к брокеру HiveMQ...');
       mqttClient = mqtt.connect(MQTT_BROKER, {
         clientId: clientId,
         clean: true,
@@ -293,6 +310,7 @@
       });
 
       mqttClient.on('connect', () => {
+        isConnecting = false;
         log('✓ Соединение с брокером установлено', 'success');
         log('📥 Подписка на канал состояния ТВ...');
         mqttClient.subscribe(topicState, { qos: 1 }, (err) => {
@@ -344,6 +362,7 @@
       });
 
       mqttClient.on('error', (err) => {
+        isConnecting = false;
         log('❌ Ошибка MQTT: ' + err.message, 'error');
         statusEl.textContent = 'Ошибка соединения';
         statusEl.className = 'status err';
