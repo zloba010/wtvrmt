@@ -6,7 +6,7 @@
   <title>KizamiaWebTV</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 </head>
 <body data-theme="light">
   <script>
@@ -30,7 +30,6 @@
       </div>
     </header>
 
-    <!-- ЭКРАН 1: ЗАГРУЗКА ПЛЕЙЛИСТА -->
     <section class="loader-screen" id="loaderScreen">
       <div class="loader-card">
         <h2>Загрузите плейлист каналов</h2>
@@ -72,7 +71,6 @@
       </div>
     </section>
 
-    <!-- ЭКРАН 2: ПЛЕЕР -->
     <section class="player-screen hidden" id="playerScreen">
       <div class="tv-layout">
         <aside class="channel-sidebar">
