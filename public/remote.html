@@ -198,6 +198,9 @@
     let tvCode = '';
     let topicCmd = '';
     let topicState = '';
+    let isPaired = false;
+    let pairingTimeout = null;
+    
     const LS_TV_CODE = 'kizamiaRemoteTvCode';
 
     const connectScreen = document.getElementById('connectScreen');
@@ -274,12 +277,13 @@
       localStorage.setItem(LS_TV_CODE, tvCode);
       topicCmd = 'kizamia/tv/' + code + '/cmd';
       topicState = 'kizamia/tv/' + code + '/state';
+      isPaired = false;
 
       const clientId = 'remote-' + code + '-' + Math.random().toString(16).substring(2, 8);
 
       if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
 
-      log('📡 Подключение к HiveMQ...');
+      log('📡 Подключение к брокеру...');
       mqttClient = mqtt.connect(MQTT_BROKER, {
         clientId: clientId,
         clean: true,
@@ -290,7 +294,7 @@
 
       mqttClient.on('connect', () => {
         log('✓ Соединение с брокером установлено', 'success');
-        log('📥 Подписка на канал ТВ...');
+        log('📥 Подписка на канал состояния ТВ...');
         mqttClient.subscribe(topicState, { qos: 1 }, (err) => {
           if (err) {
             log('❌ Ошибка подписки: ' + err.message, 'error');
@@ -299,12 +303,22 @@
             connectBtn.disabled = false;
             return;
           }
-          log('✓ Подписка успешна', 'success');
-          connectScreen.classList.add('hidden');
-          remoteScreen.classList.remove('hidden');
-          showToast('✓ Подключено к ТВ');
-          log('📤 Отправка приветствия ТВ...');
+          log('✓ Подписка успешна. Ожидаем ответ от ТВ...', 'success');
+          statusEl.textContent = 'Ожидаем ответ от ТВ...';
+          
+          // Отправляем запрос на сопряжение
           sendCommand('hello');
+
+          // Запускаем таймаут: если за 4 секунды ТВ не ответит, значит код неверный или ТВ офлайн
+          pairingTimeout = setTimeout(() => {
+            if (!isPaired) {
+              log('❌ Время ожидания истекло. ТВ не отвечает.', 'error');
+              statusEl.textContent = 'ТВ не найден. Проверьте код.';
+              statusEl.className = 'status err';
+              connectBtn.disabled = false;
+              mqttClient.end(true);
+            }
+          }, 4000);
         });
       });
 
@@ -313,8 +327,18 @@
         try {
           const data = JSON.parse(message.toString());
           if (data.action === 'state_update') {
-            currentState = data;
-            renderState();
+            if (!isPaired) {
+              isPaired = true;
+              clearTimeout(pairingTimeout);
+              currentState = data;
+              log('✓ ТВ ответил! Сопряжение успешно.', 'success');
+              connectScreen.classList.add('hidden');
+              remoteScreen.classList.remove('hidden');
+              renderState();
+            } else {
+              currentState = data;
+              renderState();
+            }
           }
         } catch (e) {
           log('⚠ Ошибка парсинга данных', 'error');
